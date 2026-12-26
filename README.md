@@ -24,7 +24,7 @@ The web app is at <http://localhost:3000> and the API health endpoint is at <htt
 
 ## Run locally
 
-Requirements: Node.js 22+, npm, and the .NET 10 SDK.
+Requirements: Node.js 22.18+, npm, and the .NET 10 SDK.
 
 ```sh
 cd apps/web
@@ -44,7 +44,7 @@ The API allows local browser requests from `http://localhost:3000`. Set `Allowed
 
 Open feature and fix pull requests into `develop`. When a release is ready, open a pull request from `develop` into `main`. CI runs on pull requests into either branch and on pushes to both branches. It checks frontend lint, unit tests, end-to-end tests, and build; backend formatting, tests, and build; dependency security; CodeQL; and a Docker Compose build and smoke test.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the local workflow. Require the named CI checks in GitHub branch protection settings for `develop` and `main`; repository files cannot enable those settings.
+Require the named CI checks in GitHub branch protection settings for `develop` and `main`; repository files cannot enable those settings.
 
 ## Product direction
 

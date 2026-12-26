@@ -2,6 +2,9 @@
   "name": "ai-organiser-web",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0",
     "build": "next build",
@@ -11,7 +14,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "next": "16.1.6",
+    "next": "16.5.3",
     "react": "19.2.3",
     "react-dom": "19.2.3"
   },
@@ -19,10 +22,10 @@
     "@types/node": "22.15.18",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
-    "eslint": "9.39.4",
-    "eslint-config-next": "16.1.6",
+    "eslint": "^10.0.0",
+    "eslint-config-next": "16.5.3",
     "@playwright/test": "^1.56.1",
-    "vitest": "^3.2.4",
+    "vitest": "^4.1.12",
     "typescript": "5.9.3"
   }
 }
