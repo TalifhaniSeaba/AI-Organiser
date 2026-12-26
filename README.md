@@ -17,6 +17,8 @@ docker-compose.yml
 Requirements: Docker with Compose.
 
 ```sh
+cp .env.example .env
+# Edit .env with your Supabase URL and publishable key
 docker compose up --build
 ```
 
@@ -35,10 +37,21 @@ npm run dev
 In a second terminal:
 
 ```sh
+export Supabase__Url="https://your-project-ref.supabase.co"
+export Supabase__PublishableKey="your-supabase-publishable-key"
 dotnet run --project apps/api/AIOrganiser.Api.csproj
 ```
 
 The API allows local browser requests from `http://localhost:3000`. Set `AllowedOrigins` to a comma-separated list of frontend origins when deploying.
+
+## Supabase setup
+
+1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in its SQL Editor. Re-running the script adds the workspace table and provisions default workspaces for existing users. New users get “My School” and “My Work” workspaces. Supabase Auth owns passwords and identities.
+2. For local Next.js development, copy `apps/web/.env.example` to `apps/web/.env.local`. For Docker Compose, copy the root `.env.example` to `.env`. Fill in the project URL and publishable key from the Supabase Connect dialog. Do not put a secret/service-role key in the web app.
+3. In Supabase Authentication URL Configuration, set the local Site URL to `http://localhost:3000` and add `http://localhost:3000/auth/callback` to the redirect URL allowlist.
+4. Keep email confirmation enabled if you want users to verify their address before they enter the app.
+
+The login and signup forms use Supabase Auth for identity. Supabase is the hosted identity provider and PostgreSQL database; **ASP.NET Core remains the application backend/API**. The web client sends its Supabase access token to the C# API, which forwards user-scoped database requests to Supabase PostgREST; PostgREST validates the token and the database RLS policies restrict each request to the signed-in user. In each mode, users can create and name multiple workspaces, open saved workspaces, and delete them while at least one workspace remains in that mode. Workspace notes are stored in that workspace’s `progress` JSON, so they remain separate across School and Work and across multiple workspaces. The ASP.NET Core API owns these workspace endpoints; Next.js does not implement backend server actions.
 
 ## CI and branch workflow
 
@@ -48,4 +61,4 @@ Require the named CI checks in GitHub branch protection settings for `develop` a
 
 ## Product direction
 
-This commit establishes the application structure and local development workflow. Authentication, workspace selection, per-mode progress storage, and shared general features will be added on top of this foundation.
+The repo now includes the account flow, named workspaces for both modes, per-workspace progress notes, and the ASP.NET Core workspace API. The School and Work organizer tools and shared features that combine both modes remain to be built.

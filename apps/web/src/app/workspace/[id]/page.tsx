@@ -1,0 +1,21 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { SignOutButton } from "@/components/sign-out-button";
+import { WorkspaceDetail } from "@/components/workspace-detail";
+import { getAuthState } from "@/lib/supabase/server";
+
+export default async function WorkspacePage({ params }: { params: Promise<{ id: string }> }) {
+  const auth = await getAuthState();
+  if (!auth.configured || !auth.user) redirect("/login");
+  const { id } = await params;
+
+  return (
+    <main className="auth-page mode-page">
+      <header className="mode-header">
+        <Link className="auth-brand" href="/choose-mode">← All workspaces</Link>
+        <SignOutButton />
+      </header>
+      <WorkspaceDetail id={id} />
+    </main>
+  );
+}
