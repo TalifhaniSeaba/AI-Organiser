@@ -61,7 +61,7 @@ The login and signup forms use Supabase Auth for identity. Supabase is the hoste
 
 ## CI and branch workflow
 
-Open feature and fix pull requests into `develop`. When a release is ready, open a pull request from `develop` into `main`. CI runs on pull requests into either branch and on pushes to both branches. It checks frontend lint, unit tests, end-to-end tests, and build; backend formatting, tests, and build; dependency security; CodeQL; and a Docker Compose build and smoke test.
+Open feature and fix pull requests into `develop`. When a release is ready, open a pull request from `develop` into `main`. CI runs on pull requests into either branch and on pushes to both branches. It checks frontend lint, unit tests, end-to-end tests, and build; backend formatting and tests; CodeQL security analysis; and a Docker Compose build and smoke test.
 
 Require the named CI checks in GitHub branch protection settings for `develop` and `main`; repository files cannot enable those settings.
 
