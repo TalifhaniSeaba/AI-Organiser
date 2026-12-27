@@ -1,0 +1,221 @@
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  full_name text not null check (char_length(full_name) between 2 and 80),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+do $$
+begin
+  create type public.organiser_mode as enum ('school', 'work');
+exception
+  when duplicate_object then null;
+end
+$$;
+
+create table if not exists public.mode_progress (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  mode public.organiser_mode not null,
+  progress jsonb not null default '{}'::jsonb
+    check (jsonb_typeof(progress) = 'object'),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, mode)
+);
+
+create table if not exists public.workspaces (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  mode public.organiser_mode not null,
+  name text not null check (char_length(pg_catalog.btrim(name)) between 1 and 80),
+  progress jsonb not null default '{}'::jsonb
+    check (jsonb_typeof(progress) = 'object'),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists workspaces_user_mode_created_idx
+  on public.workspaces (user_id, mode, created_at);
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at = pg_catalog.now();
+  return new;
+end;
+$$;
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, full_name)
+  values (
+    new.id,
+    coalesce(nullif(pg_catalog.btrim(new.raw_user_meta_data ->> 'full_name'), ''), 'New user')
+  )
+  on conflict (id) do nothing;
+
+  insert into public.workspaces (user_id, mode, name)
+  values (new.id, 'school', 'My School'), (new.id, 'work', 'My Work');
+
+  return new;
+end;
+$$;
+
+create or replace function public.prevent_deleting_last_workspace()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  workspace_count integer;
+begin
+  perform 1 from auth.users where id = old.user_id for update;
+  if not found then
+    -- Let the user's ON DELETE CASCADE remove all of their workspaces.
+    return old;
+  end if;
+  select pg_catalog.count(*) into workspace_count
+  from public.workspaces
+  where user_id = old.user_id and mode = old.mode;
+
+  if workspace_count <= 1 then
+    raise exception using
+      errcode = '23514',
+      message = 'At least one workspace must remain in each mode';
+  end if;
+
+  return old;
+end;
+$$;
+
+drop trigger if exists set_profiles_updated_at on public.profiles;
+create trigger set_profiles_updated_at
+before update on public.profiles
+for each row execute function public.set_updated_at();
+
+drop trigger if exists set_mode_progress_updated_at on public.mode_progress;
+create trigger set_mode_progress_updated_at
+before update on public.mode_progress
+for each row execute function public.set_updated_at();
+
+drop trigger if exists set_workspaces_updated_at on public.workspaces;
+create trigger set_workspaces_updated_at
+before update on public.workspaces
+for each row execute function public.set_updated_at();
+
+drop trigger if exists keep_one_workspace_per_mode on public.workspaces;
+create trigger keep_one_workspace_per_mode
+before delete on public.workspaces
+for each row execute function public.prevent_deleting_last_workspace();
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+after insert on auth.users
+for each row execute function public.handle_new_user();
+
+insert into public.workspaces (user_id, mode, name)
+select users.id, modes.mode, modes.default_name
+from auth.users as users
+cross join (values
+  ('school'::public.organiser_mode, 'My School'),
+  ('work'::public.organiser_mode, 'My Work')
+) as modes(mode, default_name)
+where not exists (
+  select 1 from public.workspaces
+  where user_id = users.id and mode = modes.mode
+);
+
+alter table public.profiles enable row level security;
+alter table public.mode_progress enable row level security;
+alter table public.workspaces enable row level security;
+
+revoke all on table public.profiles from anon, authenticated;
+revoke all on table public.mode_progress from anon, authenticated;
+revoke all on table public.workspaces from anon, authenticated;
+grant select on table public.profiles to authenticated;
+grant update (full_name) on table public.profiles to authenticated;
+grant select, insert, update, delete on table public.mode_progress to authenticated;
+grant select, insert, update, delete on table public.workspaces to authenticated;
+
+drop policy if exists profiles_select_own on public.profiles;
+create policy profiles_select_own
+on public.profiles
+for select
+to authenticated
+using ((select auth.uid()) = id);
+
+drop policy if exists profiles_update_own on public.profiles;
+create policy profiles_update_own
+on public.profiles
+for update
+to authenticated
+using ((select auth.uid()) = id)
+with check ((select auth.uid()) = id);
+
+drop policy if exists mode_progress_select_own on public.mode_progress;
+create policy mode_progress_select_own
+on public.mode_progress
+for select
+to authenticated
+using ((select auth.uid()) = user_id);
+
+drop policy if exists mode_progress_insert_own on public.mode_progress;
+create policy mode_progress_insert_own
+on public.mode_progress
+for insert
+to authenticated
+with check ((select auth.uid()) = user_id);
+
+drop policy if exists mode_progress_update_own on public.mode_progress;
+create policy mode_progress_update_own
+on public.mode_progress
+for update
+to authenticated
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
+
+drop policy if exists mode_progress_delete_own on public.mode_progress;
+create policy mode_progress_delete_own
+on public.mode_progress
+for delete
+to authenticated
+using ((select auth.uid()) = user_id);
+
+drop policy if exists workspaces_select_own on public.workspaces;
+create policy workspaces_select_own
+on public.workspaces
+for select
+to authenticated
+using ((select auth.uid()) = user_id);
+
+drop policy if exists workspaces_insert_own on public.workspaces;
+create policy workspaces_insert_own
+on public.workspaces
+for insert
+to authenticated
+with check ((select auth.uid()) = user_id);
+
+drop policy if exists workspaces_update_own on public.workspaces;
+create policy workspaces_update_own
+on public.workspaces
+for update
+to authenticated
+using ((select auth.uid()) = user_id)
+with check ((select auth.uid()) = user_id);
+
+drop policy if exists workspaces_delete_own on public.workspaces;
+create policy workspaces_delete_own
+on public.workspaces
+for delete
+to authenticated
+using ((select auth.uid()) = user_id);
