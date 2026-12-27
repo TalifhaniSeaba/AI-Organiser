@@ -12,34 +12,38 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CHECKOUT_REF: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
 
 jobs:
   frontend:
     name: Frontend checks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/web
     steps:
       - uses: actions/checkout@v7
         with:
-          # A PR's synthetic merge ref can disappear after the PR is updated or closed.
-          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
-      - uses: actions/setup-node@v4
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run test:unit
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-        env:
-          CI: true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: playwright-report
@@ -50,46 +54,47 @@ jobs:
   backend:
     name: Backend format and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
-      - uses: actions/setup-dotnet@v4
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - name: Restore dependencies
-        run: dotnet restore apps/api-tests/AIOrganiser.Api.Tests.csproj
+      - name: Restore and audit dependencies
+        run: dotnet restore apps/api-tests/AIOrganiser.Api.Tests.csproj -warnaserror:NU1903,NU1904
       - run: dotnet format apps/api-tests/AIOrganiser.Api.Tests.csproj --verify-no-changes --no-restore
       - run: dotnet test apps/api-tests/AIOrganiser.Api.Tests.csproj --configuration Release --no-restore
 
   code-scanning:
     name: Code scanning (Semgrep)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container:
       image: semgrep/semgrep:latest
-    permissions:
-      contents: read
-      security-events: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
       - name: Scan source code
-        run: semgrep scan --config p/default --sarif --output semgrep.sarif --error
-      - name: Publish findings to GitHub code scanning
-        if: always() && hashFiles('semgrep.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: semgrep.sarif
+        run: semgrep scan --config p/default --error
 
   gitleaks:
     name: Gitleaks secret scan
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
       - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -98,39 +103,29 @@ jobs:
   docker-smoke:
     name: Docker Compose smoke test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Build and start services
-        run: docker compose up --build --detach
+        run: docker compose up --build --detach --wait --wait-timeout 120
       - name: Check API and web responses
         shell: bash
         run: |
-          for attempt in {1..30}; do
-            if curl --fail --silent http://localhost:8080/health > /tmp/api-health.json; then
-              break
-            fi
-            sleep 2
-          done
-          if ! grep -q '"status":"healthy"' /tmp/api-health.json 2>/dev/null; then
-            echo "API did not become healthy within 60 seconds."
-            exit 1
-          fi
-          for attempt in {1..30}; do
-            if curl --fail --silent http://localhost:3000/ > /tmp/web-home.html \
-              && grep -q 'Log in. Choose your space.' /tmp/web-home.html; then
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "Web app did not return the expected home page within 60 seconds."
-          exit 1
+          curl --fail --silent --show-error http://localhost:8080/health | grep -q '"status":"healthy"'
+          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors \
+            --output /tmp/web-home.html http://localhost:3000/
+          grep -q 'Log in. Choose your space.' /tmp/web-home.html
       - name: Show container logs on failure
-        if: failure() && hashFiles('docker-compose.yml') != ''
+        if: failure()
         run: docker compose logs
       - name: Stop services
-        if: always() && hashFiles('docker-compose.yml') != ''
+        if: always()
         run: docker compose down --remove-orphans
