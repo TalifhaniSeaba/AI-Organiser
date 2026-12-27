@@ -56,7 +56,7 @@ export function LoginForm() {
       <button className="auth-submit" disabled={pending} type="submit">
         {pending ? "Logging in…" : "Log in"}
       </button>
-      <p className="auth-switch">New to AI Organiser? <Link href="/signup">Create an account</Link></p>
+      <p className="auth-switch">New to Focus Flow? <Link href="/signup">Create an account</Link></p>
     </form>
   );
 }

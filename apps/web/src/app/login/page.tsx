@@ -10,7 +10,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   return (
     <main className="auth-page">
-      <Link className="auth-brand" href="/">← AI Organiser</Link>
+      <Link className="auth-brand" href="/" aria-label="Focus Flow home"><span className="brand-mark">FF</span>Focus Flow</Link>
       <section className="auth-card" aria-labelledby="login-title">
         <div className="auth-eyebrow">Welcome back</div>
         <h1 id="login-title">Log in</h1>

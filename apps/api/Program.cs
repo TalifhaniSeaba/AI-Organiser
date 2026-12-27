@@ -3,6 +3,12 @@ using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Keep local `dotnet run` on the same port that the web client and Compose use.
+if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
+{
+    builder.WebHost.UseUrls("http://0.0.0.0:8080");
+}
+
 var allowedOrigins = builder.Configuration["AllowedOrigins"]?
     .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
     ?? ["http://localhost:3000"];
@@ -31,7 +37,7 @@ app.MapGet("/api/workspaces", async (
     WorkspaceStore store,
     CancellationToken cancellationToken) =>
 {
-    if (!store.IsConfigured) return Results.Problem("Supabase is not configured for the API.", statusCode: 503);
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
     if (mode is not ("school" or "work")) return Results.BadRequest("Mode must be school or work.");
     var token = GetBearerToken(context);
     if (token is null) return Results.Unauthorized();
@@ -46,7 +52,7 @@ app.MapPost("/api/workspaces", async (
     WorkspaceStore store,
     CancellationToken cancellationToken) =>
 {
-    if (!store.IsConfigured) return Results.Problem("Supabase is not configured for the API.", statusCode: 503);
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
     if (request.Mode is not ("school" or "work")) return Results.BadRequest("Mode must be school or work.");
     if (string.IsNullOrWhiteSpace(request.Name)) return Results.BadRequest("Workspace name is required.");
     var name = request.Name.Trim();
@@ -64,7 +70,7 @@ app.MapGet("/api/workspaces/{id:guid}", async (
     WorkspaceStore store,
     CancellationToken cancellationToken) =>
 {
-    if (!store.IsConfigured) return Results.Problem("Supabase is not configured for the API.", statusCode: 503);
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
     var token = GetBearerToken(context);
     if (token is null) return Results.Unauthorized();
 
@@ -83,7 +89,7 @@ app.MapPatch("/api/workspaces/{id:guid}/progress", async (
     WorkspaceStore store,
     CancellationToken cancellationToken) =>
 {
-    if (!store.IsConfigured) return Results.Problem("Supabase is not configured for the API.", statusCode: 503);
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
     if (request.Progress.ValueKind is not JsonValueKind.Object)
         return Results.BadRequest("Progress must be a JSON object.");
     var token = GetBearerToken(context);
@@ -99,7 +105,7 @@ app.MapDelete("/api/workspaces/{id:guid}", async (
     WorkspaceStore store,
     CancellationToken cancellationToken) =>
 {
-    if (!store.IsConfigured) return Results.Problem("Supabase is not configured for the API.", statusCode: 503);
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
     var token = GetBearerToken(context);
     if (token is null) return Results.Unauthorized();
 
@@ -125,6 +131,10 @@ static async Task<IResult> ForwardResponse(HttpResponseMessage response)
     var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/json";
     return Results.Content(body, contentType, statusCode: (int)response.StatusCode);
 }
+
+static IResult SupabaseConfigurationProblem() => Results.Problem(
+    "The ASP.NET Core API is missing Supabase settings. Set Supabase__Url and Supabase__PublishableKey in the API process environment, then restart it.",
+    statusCode: 503);
 
 public sealed record CreateWorkspaceRequest(string Mode, string Name);
 public sealed record SaveProgressRequest(JsonElement Progress);

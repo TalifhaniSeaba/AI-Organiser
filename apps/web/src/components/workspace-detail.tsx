@@ -26,7 +26,17 @@ async function authorizedRequest(path: string, init: RequestInit = {}) {
       ...init.headers,
     },
   });
-  if (!response.ok) throw new Error((await response.text()) || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    const rawMessage = await response.text();
+    let message = rawMessage;
+    try {
+      const problem = JSON.parse(rawMessage) as { detail?: string; message?: string; title?: string };
+      message = problem.detail ?? problem.message ?? problem.title ?? rawMessage;
+    } catch {
+      // The API may return a plain-text database or validation error.
+    }
+    throw new Error(message || `Request failed (${response.status}).`);
+  }
   return response;
 }
 

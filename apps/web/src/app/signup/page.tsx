@@ -4,7 +4,7 @@ import { SignupForm } from "./signup-form";
 export default function SignupPage() {
   return (
     <main className="auth-page">
-      <Link className="auth-brand" href="/">← AI Organiser</Link>
+      <Link className="auth-brand" href="/" aria-label="Focus Flow home"><span className="brand-mark">FF</span>Focus Flow</Link>
       <section className="auth-card" aria-labelledby="signup-title">
         <div className="auth-eyebrow">Make room for what matters</div>
         <h1 id="signup-title">Create your account</h1>

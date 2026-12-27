@@ -12,7 +12,7 @@ export default async function WorkspacePage({ params }: { params: Promise<{ id: 
   return (
     <main className="auth-page mode-page">
       <header className="mode-header">
-        <Link className="auth-brand" href="/choose-mode">← All workspaces</Link>
+        <Link className="auth-brand" href="/choose-mode"><span className="brand-mark">FF</span>All workspaces</Link>
         <SignOutButton />
       </header>
       <WorkspaceDetail id={id} />

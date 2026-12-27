@@ -1,6 +1,6 @@
-# AI Organiser
+# Focus Flow
 
-AI Organiser is a web application planned around two workspaces, School and Work, plus general features that can use information from both. Each workspace will keep its own saved progress for a user.
+Focus Flow is a web application organized around School and Work modes, with named workspaces and separate saved progress in each.
 
 ## Repository layout
 
@@ -30,6 +30,8 @@ Requirements: Node.js 22.18+, npm, and the .NET 10 SDK.
 
 ```sh
 cd apps/web
+cp .env.example .env.local
+# Fill in the Supabase URL and publishable key in .env.local
 npm ci
 npm run dev
 ```
@@ -37,12 +39,16 @@ npm run dev
 In a second terminal:
 
 ```sh
-export Supabase__Url="https://your-project-ref.supabase.co"
-export Supabase__PublishableKey="your-supabase-publishable-key"
+# Run these from the repository root.
+set -a
+source .env
+set +a
+export Supabase__Url="$NEXT_PUBLIC_SUPABASE_URL"
+export Supabase__PublishableKey="$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
 dotnet run --project apps/api/AIOrganiser.Api.csproj
 ```
 
-The API allows local browser requests from `http://localhost:3000`. Set `AllowedOrigins` to a comma-separated list of frontend origins when deploying.
+The API starts at <http://localhost:8080>, matching the web app’s API URL. It allows local browser requests from `http://localhost:3000`. Set `AllowedOrigins` to a comma-separated list of frontend origins when deploying.
 
 ## Supabase setup
 
@@ -61,4 +67,4 @@ Require the named CI checks in GitHub branch protection settings for `develop` a
 
 ## Product direction
 
-The repo now includes the account flow, named workspaces for both modes, per-workspace progress notes, and the ASP.NET Core workspace API. The School and Work organizer tools and shared features that combine both modes remain to be built.
+The repo now includes the Focus Flow account flow, named workspaces for both modes, per-workspace progress notes, and the ASP.NET Core workspace API. The School and Work organizer tools and shared features that combine both modes remain to be built.

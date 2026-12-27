@@ -31,7 +31,7 @@ body {
   border-bottom: 1px solid var(--line);
 }
 .brand { display: inline-flex; gap: 10px; align-items: center; color: var(--ink); text-decoration: none; font-weight: 700; letter-spacing: -.04em; font-size: 17px; }
-.brand-mark { display: grid; place-items: center; height: 29px; width: 29px; border-radius: 9px; background: #45634e; color: #fbfaf5; font: 700 19px var(--serif); }
+.brand-mark { display: grid; flex: 0 0 29px; place-items: center; height: 29px; width: 29px; border-radius: 9px; background: #45634e; color: #fbfaf5; font: 700 11px/1 'DM Sans', 'Segoe UI', sans-serif; letter-spacing: -.07em; }
 .account-actions { display: flex; align-items: center; gap: 20px; }
 .login-link, .signup-link { font-size: 12px; font-weight: 600; text-decoration: none; }
 .login-link { color: #59664f; }
@@ -63,7 +63,7 @@ h1 em { color: #60765e; font-weight: 400; }
 .setup-note { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 20px 0 0; color: #85867c; font-size: 11px; }
 .setup-note span { color: #85977b; }
 .auth-page { min-height: 100vh; display: flex; flex-direction: column; padding: 30px clamp(22px, 6vw, 80px) 56px; }
-.auth-brand { align-self: flex-start; color: #586750; font-size: 13px; font-weight: 600; text-decoration: none; }
+.auth-brand { display: inline-flex; align-self: flex-start; align-items: center; gap: 9px; color: #586750; font-size: 13px; font-weight: 600; text-decoration: none; }
 .auth-card { width: min(100%, 440px); margin: auto; padding: 38px 40px; border: 1px solid #e7e5dc; border-radius: 16px; background: rgba(255, 255, 252, .8); box-shadow: 0 16px 45px rgba(45, 48, 38, .045); }
 .auth-eyebrow { color: var(--green); font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
 .auth-card h1, .mode-content h1 { margin: 12px 0 10px; font: 500 clamp(38px, 6vw, 48px)/1.08 var(--serif); letter-spacing: -.045em; }

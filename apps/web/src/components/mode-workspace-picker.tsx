@@ -34,7 +34,14 @@ async function apiRequest(path: string, init: RequestInit = {}) {
     },
   });
   if (!response.ok) {
-    const message = await response.text();
+    const rawMessage = await response.text();
+    let message = rawMessage;
+    try {
+      const problem = JSON.parse(rawMessage) as { detail?: string; message?: string; title?: string };
+      message = problem.detail ?? problem.message ?? problem.title ?? rawMessage;
+    } catch {
+      // The API may return a plain-text database or validation error.
+    }
     throw new Error(message || `Request failed (${response.status}).`);
   }
   return response;

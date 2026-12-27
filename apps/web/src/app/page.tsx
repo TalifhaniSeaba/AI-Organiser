@@ -4,9 +4,9 @@ export default function Home() {
   return (
     <main className="shell">
       <header className="topbar">
-        <Link className="brand" href="/" aria-label="AI Organiser home">
-          <span className="brand-mark">a</span>
-          <span>AI Organiser</span>
+        <Link className="brand" href="/" aria-label="Focus Flow home">
+          <span className="brand-mark">FF</span>
+          <span>Focus Flow</span>
         </Link>
         <nav className="account-actions" aria-label="Account">
           <Link className="login-link" href="/login">Log in</Link>
@@ -19,7 +19,7 @@ export default function Home() {
         <h1 id="welcome-title">Log in. Choose your space.<br /><em>Pick up where you left off.</em></h1>
         <p className="intro">Choose School or Work each time you sign in. Your progress stays saved in each space, ready for whenever you return.</p>
 
-        <ol className="journey" aria-label="How AI Organiser works">
+        <ol className="journey" aria-label="How Focus Flow works">
           <li className="journey-step">
             <span className="step-number">01</span>
             <span className="step-copy"><strong>Log in</strong><small>Open your account</small></span>
