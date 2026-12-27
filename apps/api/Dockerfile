@@ -14,4 +14,5 @@ ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 COPY --from=build /out ./
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 CMD curl --fail --silent http://localhost:8080/health || exit 1
+USER $APP_UID
 ENTRYPOINT ["dotnet", "AIOrganiser.Api.dll"]
