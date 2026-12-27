@@ -62,32 +62,38 @@ jobs:
       - run: dotnet format apps/api-tests/AIOrganiser.Api.Tests.csproj --verify-no-changes --no-restore
       - run: dotnet test apps/api-tests/AIOrganiser.Api.Tests.csproj --configuration Release --no-restore
 
-  codeql:
-    name: CodeQL analysis (${{ matrix.language }})
+  code-scanning:
+    name: Code scanning (Semgrep)
     runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:latest
     permissions:
-      actions: read
       contents: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [javascript-typescript, csharp]
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
-      - uses: actions/setup-dotnet@v4
-        if: matrix.language == 'csharp'
+      - name: Scan source code
+        run: semgrep scan --config p/default --sarif --output semgrep.sarif --error
+      - name: Publish findings to GitHub code scanning
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
         with:
-          dotnet-version: 10.0.x
-      - run: dotnet restore apps/api-tests/AIOrganiser.Api.Tests.csproj
-        if: matrix.language == 'csharp'
-      - uses: github/codeql-action/init@v3
+          sarif_file: semgrep.sarif
+
+  gitleaks:
+    name: Gitleaks secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.language == 'csharp' && 'autobuild' || 'none' }}
-      - uses: github/codeql-action/analyze@v3
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
 
   docker-smoke:
     name: Docker Compose smoke test
@@ -113,7 +119,15 @@ jobs:
             echo "API did not become healthy within 60 seconds."
             exit 1
           fi
-          curl --fail --silent http://localhost:3000/ | grep -q 'Make space for'
+          for attempt in {1..30}; do
+            if curl --fail --silent http://localhost:3000/ > /tmp/web-home.html \
+              && grep -q 'Log in. Choose your space.' /tmp/web-home.html; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Web app did not return the expected home page within 60 seconds."
+          exit 1
       - name: Show container logs on failure
         if: failure() && hashFiles('docker-compose.yml') != ''
         run: docker compose logs
