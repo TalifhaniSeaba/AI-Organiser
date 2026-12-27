@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { DeleteWorkspaceDialog } from "@/components/delete-workspace-dialog";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type WorkspaceMode = "school" | "work";
@@ -55,6 +56,8 @@ export function ModeWorkspacePicker() {
   const [newName, setNewName] = useState("");
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
+  const [workspaceToDelete, setWorkspaceToDelete] = useState<Workspace | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -110,19 +113,20 @@ export function ModeWorkspacePicker() {
     }
   }
 
-  async function deleteWorkspace(workspace: Workspace) {
-    if (workspaces[workspace.mode].length <= 1) return;
-    if (!window.confirm(`Delete “${workspace.name}” and its saved progress?`)) return;
+  async function confirmDeleteWorkspace() {
+    const workspace = workspaceToDelete;
+    if (!workspace || workspaces[workspace.mode].length <= 1) return;
     setPending(`delete-${workspace.id}`);
-    setError("");
+    setDeleteError("");
     try {
       await apiRequest(`/api/workspaces/${workspace.id}`, { method: "DELETE" });
       setWorkspaces((current) => ({
         ...current,
         [workspace.mode]: current[workspace.mode].filter((item) => item.id !== workspace.id),
       }));
+      setWorkspaceToDelete(null);
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Could not delete this workspace.");
+      setDeleteError(deleteError instanceof Error ? deleteError.message : "Could not delete this workspace.");
     } finally {
       setPending("");
     }
@@ -159,7 +163,7 @@ export function ModeWorkspacePicker() {
                       <button
                         className="workspace-delete"
                         disabled={pending === `delete-${workspace.id}`}
-                        onClick={() => void deleteWorkspace(workspace)}
+                        onClick={() => { setDeleteError(""); setWorkspaceToDelete(workspace); }}
                         type="button"
                         aria-label={`Delete ${workspace.name}`}
                         title="Delete workspace"
@@ -196,6 +200,15 @@ export function ModeWorkspacePicker() {
           </section>
         ))}
       </div>
+      {workspaceToDelete && (
+        <DeleteWorkspaceDialog
+          error={deleteError}
+          onCancel={() => setWorkspaceToDelete(null)}
+          onConfirm={() => void confirmDeleteWorkspace()}
+          pending={pending === `delete-${workspaceToDelete.id}`}
+          workspaceName={workspaceToDelete.name}
+        />
+      )}
     </div>
   );
 }

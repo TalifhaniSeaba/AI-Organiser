@@ -63,7 +63,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Restore and fail on NuGet advisories
-        run: dotnet restore apps/api-tests/AIOrganiser.Api.Tests.csproj '-p:WarningsAsErrors=NU1901;NU1902;NU1903;NU1904'
+        run: dotnet restore apps/api-tests/AIOrganiser.Api.Tests.csproj '-p:WarningsAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904'
       - run: dotnet format apps/api-tests/AIOrganiser.Api.Tests.csproj --verify-no-changes --no-restore
       - run: dotnet test apps/api-tests/AIOrganiser.Api.Tests.csproj --configuration Release --no-restore --logger "console;verbosity=normal"
 

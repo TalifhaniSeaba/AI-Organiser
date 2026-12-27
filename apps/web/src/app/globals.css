@@ -112,6 +112,17 @@ h1 em { color: #60765e; font-weight: 400; }
 .workspace-delete { flex: 0 0 28px; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: #8b665b; font-size: 20px; cursor: pointer; }
 .workspace-delete:hover { background: #fff1ed; }
 .workspace-delete:disabled { opacity: .55; cursor: wait; }
+.delete-dialog { width: min(calc(100% - 32px), 430px); max-width: 430px; margin: auto; padding: 0; overflow: visible; border: 1px solid #e7e5dc; border-radius: 15px; background: #fffefa; color: var(--ink); box-shadow: 0 24px 80px rgba(29, 35, 28, .2); }
+.delete-dialog::backdrop { background: rgba(29, 35, 28, .48); backdrop-filter: blur(2px); }
+.delete-dialog-content { padding: 27px; }
+.delete-dialog h2 { margin: 12px 0 8px; font: 500 26px/1.2 var(--serif); letter-spacing: -.03em; }
+.delete-dialog p:not(.form-message) { margin: 0; color: #77786f; font-size: 12px; line-height: 1.6; }
+.delete-dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 23px; }
+.delete-dialog-actions button { min-height: 39px; padding: 0 13px; border-radius: 8px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.delete-dialog-actions button:disabled { opacity: .6; cursor: wait; }
+.delete-cancel-button { border: 1px solid #dedfd5; background: #fffefa; color: #55594f; }
+.delete-confirm-button { border: 1px solid #a44336; background: #a44336; color: #fffefa; }
+.delete-confirm-button:hover { background: #8e362c; }
 .add-workspace { display: inline-flex; align-items: center; gap: 8px; margin-top: 13px; padding: 8px 0; border: 0; background: transparent; color: #45634e; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
 .add-workspace > span { font-size: 18px; line-height: 1; }
 .add-workspace:disabled { opacity: .5; cursor: wait; }
