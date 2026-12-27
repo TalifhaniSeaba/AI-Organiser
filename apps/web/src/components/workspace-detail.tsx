@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { DeleteNoteDialog } from "@/components/delete-note-dialog";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Workspace = {
@@ -11,6 +12,23 @@ type Workspace = {
   progress: Record<string, unknown>;
 };
 
+type NoteSource = "typed" | "pdf" | "image" | "summary";
+type Note = {
+  id: string;
+  workspace_id: string;
+  title: string;
+  content: string;
+  source_type: NoteSource;
+  source_file_name: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type ExtractedDocument = { text: string; sourceType: "pdf" | "image"; fileName: string };
+type AiResource = { title: string; kind: string; reason: string; url: string };
+type AiSummary = { note: Note; summary: string; additionalContext: string; resources: AiResource[] };
+type FeatureTab = "notes" | "summary";
+
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
 
 async function authorizedRequest(path: string, init: RequestInit = {}) {
@@ -18,11 +36,12 @@ async function authorizedRequest(path: string, init: RequestInit = {}) {
   if (!supabase) throw new Error("Supabase is not configured.");
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session) throw new Error("Your session expired. Log in again.");
+  const bodyIsForm = typeof FormData !== "undefined" && init.body instanceof FormData;
   const response = await fetch(`${apiBase}${path}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${data.session.access_token}`,
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(init.body && !bodyIsForm ? { "Content-Type": "application/json" } : {}),
       ...init.headers,
     },
   });
@@ -40,47 +59,291 @@ async function authorizedRequest(path: string, init: RequestInit = {}) {
   return response;
 }
 
+function fileTitle(fileName: string) {
+  const title = fileName.replace(/\.[^.]+$/, "").trim() || "Uploaded notes";
+  return title.slice(0, 120);
+}
+
+function sourceLabel(note: Note) {
+  if (note.source_type === "pdf") return "PDF";
+  if (note.source_type === "image") return "Image · OCR";
+  if (note.source_type === "summary") return "Summary";
+  return "Written note";
+}
+
 export function WorkspaceDetail({ id }: { id: string }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [note, setNote] = useState("");
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftContent, setDraftContent] = useState("");
+  const [draftSource, setDraftSource] = useState<"typed" | "pdf" | "image">("typed");
+  const [draftFileName, setDraftFileName] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<FeatureTab>("notes");
+  const [latestSummary, setLatestSummary] = useState<Note | null>(null);
+  const [summaryDetails, setSummaryDetails] = useState<Omit<AiSummary, "note"> | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [summarizing, setSummarizing] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
+  const [deletingNote, setDeletingNote] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     let active = true;
-    authorizedRequest(`/api/workspaces/${id}`)
-      .then((response) => response.json() as Promise<Workspace>)
-      .then((loaded) => {
-        if (!active) return;
-        setWorkspace(loaded);
-        setNote(typeof loaded.progress.note === "string" ? loaded.progress.note : "");
-      })
-      .catch((loadError: unknown) => {
+    async function loadWorkspace() {
+      try {
+        const [workspaceResponse, notesResponse] = await Promise.all([
+          authorizedRequest(`/api/workspaces/${id}`),
+          authorizedRequest(`/api/workspaces/${id}/notes`),
+        ]);
+        const loadedWorkspace = await workspaceResponse.json() as Workspace;
+        let loadedNotes = await notesResponse.json() as Note[];
+
+        // Keep notes written before the reusable notes library was added.
+        const previousNote = loadedWorkspace.progress.note;
+        if (loadedNotes.length === 0 && typeof previousNote === "string" && previousNote.trim()) {
+          const migrationResponse = await authorizedRequest(`/api/workspaces/${id}/notes`, {
+            method: "POST",
+            body: JSON.stringify({
+              title: "Previous workspace notes",
+              content: previousNote,
+              sourceType: "typed",
+              sourceFileName: null,
+            }),
+          });
+          loadedNotes = await migrationResponse.json() as Note[];
+        }
+        if (active) {
+          setWorkspace(loadedWorkspace);
+          setNotes(loadedNotes);
+          setLatestSummary(loadedNotes.find((note) => note.source_type === "summary") ?? null);
+          if (loadedNotes[0]) {
+            setEditingId(loadedNotes[0].id);
+            setDraftTitle(loadedNotes[0].title);
+            setDraftContent(loadedNotes[0].content);
+            setDraftSource(loadedNotes[0].source_type === "image" || loadedNotes[0].source_type === "pdf"
+              ? loadedNotes[0].source_type
+              : "typed");
+            setDraftFileName(loadedNotes[0].source_file_name);
+          }
+        }
+      } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : "Could not load this workspace.");
-      })
-      .finally(() => { if (active) setLoading(false); });
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadWorkspace();
     return () => { active = false; };
   }, [id]);
 
-  async function saveProgress(event: FormEvent<HTMLFormElement>) {
+  function startNewNote() {
+    setEditingId(null);
+    setDraftTitle("");
+    setDraftContent("");
+    setDraftSource("typed");
+    setDraftFileName(null);
+    setMessage("");
+    setError("");
+    setActiveTab("notes");
+  }
+
+  function editNote(note: Note) {
+    setEditingId(note.id);
+    setDraftTitle(note.title);
+    setDraftContent(note.content);
+    setDraftSource(note.source_type === "pdf" || note.source_type === "image" ? note.source_type : "typed");
+    setDraftFileName(note.source_file_name);
+    setMessage("");
+    setError("");
+    setActiveTab("notes");
+  }
+
+  function toggleSelected(noteId: string) {
+    setSelectedIds((current) => current.includes(noteId)
+      ? current.filter((selectedId) => selectedId !== noteId)
+      : current.length < 8 ? [...current, noteId] : current);
+  }
+
+  async function saveNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!workspace) return;
     setSaving(true);
-    setError("");
     setMessage("");
+    setError("");
     try {
-      await authorizedRequest(`/api/workspaces/${workspace.id}/progress`, {
-        method: "PATCH",
-        body: JSON.stringify({ progress: { ...workspace.progress, note } }),
+      const path = editingId ? `/api/notes/${editingId}` : `/api/workspaces/${workspace.id}/notes`;
+      const response = await authorizedRequest(path, {
+        method: editingId ? "PATCH" : "POST",
+        body: JSON.stringify(editingId
+          ? { title: draftTitle, content: draftContent }
+          : {
+              title: draftTitle,
+              content: draftContent,
+              sourceType: draftSource,
+              sourceFileName: draftFileName,
+            }),
       });
-      setWorkspace({ ...workspace, progress: { ...workspace.progress, note } });
-      setMessage("Progress saved to this workspace.");
+      const [savedNote] = await response.json() as Note[];
+      setNotes((current) => editingId
+        ? current.map((note) => note.id === savedNote.id ? savedNote : note)
+        : [savedNote, ...current]);
+      setEditingId(savedNote.id);
+      setDraftTitle(savedNote.title);
+      setDraftContent(savedNote.content);
+      setDraftSource(savedNote.source_type === "pdf" || savedNote.source_type === "image" ? savedNote.source_type : "typed");
+      setDraftFileName(savedNote.source_file_name);
+      setMessage(editingId ? "Note saved." : "Note added to this workspace.");
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Could not save your progress.");
+      setError(saveError instanceof Error ? saveError.message : "Could not save this note.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function uploadDocuments(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!files.length) return;
+    const invalid = files.find((file) => file.size > 15 * 1024 * 1024);
+    if (files.length > 10) {
+      setError("Choose no more than ten files at a time.");
+      return;
+    }
+    if (invalid) {
+      setError(`${invalid.name} is larger than 15 MB. Choose a smaller file.`);
+      return;
+    }
+    if (files.reduce((total, file) => total + file.size, 0) > 60 * 1024 * 1024) {
+      setError("The combined upload must be 60 MB or smaller.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("workspaceId", id);
+    files.forEach((file) => formData.append("files", file));
+    setExtracting(true);
+    setMessage("");
+    setError("");
+    let savedCount = 0;
+    try {
+      const response = await authorizedRequest("/api/documents/extract", { method: "POST", body: formData });
+      const extracted = await response.json() as { documents: ExtractedDocument[] };
+      const savedNotes: Note[] = [];
+      for (const document of extracted.documents) {
+        const saveResponse = await authorizedRequest(`/api/workspaces/${id}/notes`, {
+          method: "POST",
+          body: JSON.stringify({
+            title: fileTitle(document.fileName),
+            content: document.text,
+            sourceType: document.sourceType,
+            sourceFileName: document.fileName,
+          }),
+        });
+        const [savedNote] = await saveResponse.json() as Note[];
+        savedNotes.push(savedNote);
+        savedCount++;
+      }
+      setNotes((current) => [...savedNotes.reverse(), ...current]);
+      if (savedNotes[0]) editNote(savedNotes[0]);
+      setMessage(`Extracted and saved ${savedCount} ${savedCount === 1 ? "file" : "files"}. Every readable page is included in its note.`);
+    } catch (uploadError) {
+      const partialMessage = savedCount > 0 ? ` ${savedCount} ${savedCount === 1 ? "note was" : "notes were"} saved before the error.` : "";
+      setError(`${uploadError instanceof Error ? uploadError.message : "Could not extract these files."}${partialMessage}`);
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  async function tidyNotes() {
+    setSaving(true);
+    setMessage("");
+    setError("");
+    try {
+      const response = await authorizedRequest("/api/notes/tidy", {
+        method: "POST",
+        body: JSON.stringify({ content: draftContent }),
+      });
+      const result = await response.json() as { content: string };
+      setDraftContent(result.content);
+      setMessage("Whitespace and line breaks tidied. Review the text, then save it.");
+    } catch (tidyError) {
+      setError(tidyError instanceof Error ? tidyError.message : "Could not tidy this note.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function makeReadable() {
+    setSaving(true);
+    setMessage("");
+    setError("");
+    try {
+      const response = await authorizedRequest("/api/notes/make-readable", {
+        method: "POST",
+        body: JSON.stringify({ content: draftContent }),
+      });
+      const result = await response.json() as { content: string };
+      setDraftContent(result.content);
+      setMessage("Gemini rewrote the draft. Review the changes, then save the note.");
+    } catch (rewriteError) {
+      setError(rewriteError instanceof Error ? rewriteError.message : "Could not rewrite these notes.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmDeleteNote() {
+    if (!noteToDelete) return;
+    const note = noteToDelete;
+    setDeletingNote(true);
+    setDeleteError("");
+    try {
+      await authorizedRequest(`/api/notes/${note.id}`, { method: "DELETE" });
+      setNotes((current) => current.filter((item) => item.id !== note.id));
+      setSelectedIds((current) => current.filter((selectedId) => selectedId !== note.id));
+      if (editingId === note.id) startNewNote();
+      if (latestSummary?.id === note.id) {
+        setLatestSummary(null);
+        setSummaryDetails(null);
+      }
+      setMessage("Note deleted.");
+      setNoteToDelete(null);
+    } catch (deleteError) {
+      setDeleteError(deleteError instanceof Error ? deleteError.message : "Could not delete this note.");
+    } finally {
+      setDeletingNote(false);
+    }
+  }
+
+  async function createSummary() {
+    if (selectedIds.length === 0) return;
+    setSummarizing(true);
+    setMessage("");
+    setError("");
+    try {
+      const response = await authorizedRequest(`/api/workspaces/${id}/summaries`, {
+        method: "POST",
+        body: JSON.stringify({ noteIds: selectedIds }),
+      });
+      const result = await response.json() as AiSummary;
+      setNotes((current) => [result.note, ...current]);
+      setLatestSummary(result.note);
+      setSummaryDetails({
+        summary: result.summary,
+        additionalContext: result.additionalContext,
+        resources: result.resources,
+      });
+      setMessage("Summary created and saved to your notes.");
+    } catch (summaryError) {
+      setError(summaryError instanceof Error ? summaryError.message : "Could not summarize these notes.");
+    } finally {
+      setSummarizing(false);
     }
   }
 
@@ -98,26 +361,120 @@ export function WorkspaceDetail({ id }: { id: string }) {
   }
 
   return (
-    <section className="mode-content workspace-detail" aria-labelledby="workspace-title">
+    <section className="workspace-detail-page" aria-labelledby="workspace-title">
       <div className="auth-eyebrow">{workspace.mode === "school" ? "School workspace" : "Work workspace"}</div>
-      <h1 id="workspace-title">{workspace.name}</h1>
-      <p className="auth-description">Progress here is saved separately from your other workspaces.</p>
-      <form className="progress-form" onSubmit={saveProgress}>
-        <label htmlFor="workspace-note">Workspace notes</label>
-        <textarea
-          id="workspace-note"
-          onChange={(event) => setNote(event.target.value)}
-          placeholder="Add a plan, reminder, or progress update for this workspace."
-          rows={7}
-          value={note}
+      <div className="workspace-title-row">
+        <div>
+          <h1 id="workspace-title">{workspace.name}</h1>
+          <p className="auth-description">Keep notes here, then reuse any combination in a summary.</p>
+        </div>
+        <Link className="switch-mode-link" href="/choose-mode">Switch workspace</Link>
+      </div>
+
+      <div className="feature-tabs" role="tablist" aria-label="Workspace features">
+        <button aria-selected={activeTab === "notes"} className={activeTab === "notes" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("notes")} role="tab" type="button">Notes</button>
+        <button aria-selected={activeTab === "summary"} className={activeTab === "summary" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("summary")} role="tab" type="button">Summary</button>
+        <button className="feature-tab future-tab" disabled type="button">Flashcards <span>Later</span></button>
+        <button className="feature-tab future-tab" disabled type="button">Study plan <span>Later</span></button>
+      </div>
+
+      <div className="notes-layout">
+        <aside className="notes-library" aria-label="Saved notes">
+          <div className="notes-library-heading">
+            <div><span className="card-kicker">YOUR LIBRARY</span><h2>Saved notes</h2></div>
+            <button className="new-note-button" onClick={startNewNote} type="button">+ New</button>
+          </div>
+          <p className="notes-library-hint">Select notes to include in a summary.</p>
+          {notes.length === 0 ? <p className="workspace-empty">Your saved notes will appear here.</p> : (
+            <div className="saved-note-list">
+              {notes.map((note) => (
+                <article className={`saved-note ${editingId === note.id ? "selected-note" : ""}`} key={note.id}>
+                  <label className="note-select" title={`Use ${note.title} in a summary`}>
+                    <input
+                      checked={selectedIds.includes(note.id)}
+                      disabled={!selectedIds.includes(note.id) && selectedIds.length >= 8}
+                      onChange={() => toggleSelected(note.id)}
+                      type="checkbox"
+                    />
+                    <span className="visually-hidden">Use {note.title} in a summary</span>
+                  </label>
+                  <button className="saved-note-open" onClick={() => editNote(note)} type="button">
+                    <strong>{note.title}</strong><span>{sourceLabel(note)}</span>
+                  </button>
+                  <button aria-label={`Delete ${note.title}`} className="note-delete" onClick={() => { setDeleteError(""); setNoteToDelete(note); }} type="button">×</button>
+                </article>
+              ))}
+            </div>
+          )}
+          <p className="selection-count">{selectedIds.length} of 8 selected</p>
+        </aside>
+
+        <div className="feature-panel">
+          {error && <p className="form-message form-error" role="alert">{error}</p>}
+          {message && <p className="form-message form-success" role="status">{message}</p>}
+
+          {activeTab === "notes" ? (
+            <div role="tabpanel" aria-label="Notes">
+              <div className="feature-panel-heading">
+                <div><h2>{editingId ? "Edit note" : "Write a note"}</h2><p>Keep rough notes as they are, or tidy the spacing when you are ready.</p></div>
+                <label className={`upload-button ${extracting ? "disabled" : ""}`}>
+                  {extracting ? "Reading files…" : "Upload PDF or images"}
+                  <input accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,application/pdf,image/png,image/jpeg,image/tiff,image/bmp" disabled={extracting} multiple onChange={(event) => void uploadDocuments(event)} type="file" />
+                </label>
+              </div>
+              <p className="upload-limit">Up to 10 files · 15 MB each · 60 MB total. PDFs include text from all pages; image text is read with OCR. Rough layouts can be made readable with Gemini after import.</p>
+              <form className="note-editor" onSubmit={saveNote}>
+                <label htmlFor="note-title">Note title</label>
+                <input id="note-title" maxLength={120} onChange={(event) => setDraftTitle(event.target.value)} placeholder="e.g. Biology lecture notes" required value={draftTitle} />
+                {draftFileName && <p className="source-file-label">Imported from {draftFileName}</p>}
+                <label htmlFor="note-content">Your notes</label>
+                <textarea id="note-content" maxLength={100000} onChange={(event) => setDraftContent(event.target.value)} placeholder="Type or paste any kind of notes here…" rows={15} required value={draftContent} />
+                <div className="note-editor-actions">
+                  <button className="secondary-action" disabled={saving || !draftContent.trim()} onClick={() => void tidyNotes()} type="button">Tidy formatting</button>
+                  <button className="secondary-action" disabled={saving || !draftContent.trim()} onClick={() => void makeReadable()} type="button">Make readable with Gemini</button>
+                  <button className="auth-submit" disabled={saving} type="submit">{saving ? "Saving…" : editingId ? "Save changes" : "Save note"}</button>
+                </div>
+                <p className="editor-footnote">Tidy formatting only changes spacing. Gemini can complete clear fragments and marks uncertain additions for review. Your saved note changes only when you choose Save.</p>
+              </form>
+            </div>
+          ) : (
+            <div role="tabpanel" aria-label="Summary">
+              <div className="feature-panel-heading">
+                <div><h2>Study with your notes</h2><p>Choose up to eight saved notes for an AI summary, added topic context, and recommended resources.</p></div>
+              </div>
+              <div className="summary-selection">
+                <strong>{selectedIds.length ? `${selectedIds.length} note${selectedIds.length === 1 ? "" : "s"} selected` : "No notes selected"}</strong>
+                <span>Choose notes using the checkboxes in your library.</span>
+              </div>
+              <button className="auth-submit summary-button" disabled={summarizing || selectedIds.length === 0} onClick={() => void createSummary()} type="button">
+                {summarizing ? "Making summary…" : "Create summary"}
+              </button>
+              <p className="ai-data-notice">Selected notes are sent to Gemini. On Google’s free tier, submitted content may be used to improve Google products. Resource suggestions are not live web searches and links are not verified in real time.</p>
+              {latestSummary && (
+                <article className="summary-result">
+                  <div className="summary-result-heading"><div><span className="card-kicker">SAVED NOTE</span><h3>{latestSummary.title}</h3></div><button className="secondary-action" onClick={() => editNote(latestSummary)} type="button">Edit summary</button></div>
+                  {summaryDetails ? (
+                    <>
+                      <section><h4>Summary</h4><p>{summaryDetails.summary}</p></section>
+                      <section><h4>More context</h4><p>{summaryDetails.additionalContext}</p></section>
+                      {summaryDetails.resources.length > 0 && <section><h4>Recommended resources</h4><ul className="recommended-resources">{summaryDetails.resources.map((resource, index) => <li key={`${resource.title}-${index}`}><strong>{resource.title}</strong> <span>({resource.kind})</span><p>{resource.reason}</p>{/^https?:\/\//i.test(resource.url) && <a href={resource.url} rel="noreferrer" target="_blank">Open resource</a>}</li>)}</ul></section>}
+                    </>
+                  ) : <pre>{latestSummary.content}</pre>}
+                </article>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      {noteToDelete && (
+        <DeleteNoteDialog
+          error={deleteError}
+          noteTitle={noteToDelete.title}
+          onCancel={() => setNoteToDelete(null)}
+          onConfirm={() => void confirmDeleteNote()}
+          pending={deletingNote}
         />
-        {error && <p className="form-message form-error" role="alert">{error}</p>}
-        {message && <p className="form-message form-success" role="status">{message}</p>}
-        <button className="auth-submit" disabled={saving} type="submit">
-          {saving ? "Saving…" : "Save progress"}
-        </button>
-      </form>
-      <Link className="switch-mode-link" href="/choose-mode">Switch workspace or mode</Link>
+      )}
     </section>
   );
 }

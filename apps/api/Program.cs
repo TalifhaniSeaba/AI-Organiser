@@ -1,7 +1,13 @@
 using AIOrganiser.Api;
+using Microsoft.AspNetCore.Http.Features;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
+LocalEnvironmentFile.LoadRepositoryEnvironmentFile();
 var builder = WebApplication.CreateBuilder(args);
+const long MaximumUploadBatchBytes = 65 * 1024 * 1024;
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = MaximumUploadBatchBytes);
+builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = MaximumUploadBatchBytes);
 
 // Keep local `dotnet run` on the same port that the web client and Compose use.
 if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
@@ -21,14 +27,19 @@ builder.Services.AddCors(options =>
             .AllowAnyMethod());
 });
 builder.Services.AddHttpClient<WorkspaceStore>();
+builder.Services.AddHttpClient<GeminiNotesAssistant>();
+builder.Services.AddSingleton<DocumentTextExtractor>();
 
 var app = builder.Build();
 app.UseCors();
 
-app.MapGet("/health", () => Results.Ok(new
+app.MapGet("/health", (WorkspaceStore store, GeminiNotesAssistant assistant, DocumentTextExtractor extractor) => Results.Ok(new
 {
     status = "healthy",
-    service = "ai-organiser-api"
+    service = "ai-organiser-api",
+    supabaseConfigured = store.IsConfigured,
+    geminiConfigured = assistant.IsConfigured,
+    missingDocumentTools = extractor.GetMissingTools()
 }));
 
 app.MapGet("/api/workspaces", async (
@@ -99,6 +110,215 @@ app.MapPatch("/api/workspaces/{id:guid}/progress", async (
     return await ForwardResponse(response);
 });
 
+app.MapGet("/api/workspaces/{id:guid}/notes", async (
+    HttpContext context,
+    Guid id,
+    WorkspaceStore store,
+    CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+
+    using var response = await store.ListNotesAsync(id, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapPost("/api/workspaces/{id:guid}/notes", async (
+    HttpContext context,
+    Guid id,
+    SaveNoteRequest request,
+    WorkspaceStore store,
+    CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var validationMessage = ValidateNote(request.Title, request.Content);
+    if (validationMessage is not null) return Results.BadRequest(validationMessage);
+    if (request.SourceType is not ("typed" or "pdf" or "image"))
+        return Results.BadRequest("Note source must be typed, pdf, or image.");
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+
+    var sourceFileName = request.SourceFileName is null ? null : Path.GetFileName(request.SourceFileName);
+    if (sourceFileName?.Length > 255) sourceFileName = sourceFileName[..255];
+    using var response = await store.CreateNoteAsync(
+        id, request.Title!.Trim(), request.Content!, request.SourceType!,
+        sourceFileName, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapPatch("/api/notes/{id:guid}", async (
+    HttpContext context,
+    Guid id,
+    UpdateNoteRequest request,
+    WorkspaceStore store,
+    CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var validationMessage = ValidateNote(request.Title, request.Content);
+    if (validationMessage is not null) return Results.BadRequest(validationMessage);
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+
+    using var response = await store.UpdateNoteAsync(id, request.Title!.Trim(), request.Content!, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapDelete("/api/notes/{id:guid}", async (
+    HttpContext context,
+    Guid id,
+    WorkspaceStore store,
+    CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+
+    using var response = await store.DeleteNoteAsync(id, token, cancellationToken);
+    return response.IsSuccessStatusCode ? Results.NoContent() : await ForwardResponse(response);
+});
+
+app.MapPost("/api/documents/extract", async (
+    HttpRequest request,
+    HttpContext context,
+    WorkspaceStore store,
+    DocumentTextExtractor extractor,
+    CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    if (GetBearerToken(context) is null) return Results.Unauthorized();
+    if (!request.HasFormContentType) return Results.BadRequest("Upload a PDF or image file.");
+    var form = await request.ReadFormAsync(cancellationToken);
+    if (!Guid.TryParse(form["workspaceId"], out var workspaceId))
+        return Results.BadRequest("Choose a workspace before uploading notes.");
+    var token = GetBearerToken(context)!;
+    using (var workspaceResponse = await store.GetAsync(workspaceId, token, cancellationToken))
+    {
+        if (!workspaceResponse.IsSuccessStatusCode) return await ForwardResponse(workspaceResponse);
+        var workspaceRows = await workspaceResponse.Content.ReadFromJsonAsync<JsonElement[]>(cancellationToken);
+        if (workspaceRows is not { Length: > 0 }) return Results.NotFound("Workspace not found.");
+    }
+    var files = form.Files.GetFiles("files");
+    if (files.Count is < 1 or > 10)
+        return Results.BadRequest("Choose between one and ten files at a time.");
+    if (files.Sum(file => file.Length) > 60 * 1024 * 1024)
+        return Results.BadRequest("The combined upload must be 60 MB or smaller.");
+
+    try
+    {
+        var documents = new List<object>(files.Count);
+        foreach (var file in files)
+        {
+            var extracted = await extractor.ExtractAsync(file, cancellationToken);
+            documents.Add(new
+            {
+                text = extracted.Text,
+                sourceType = extracted.SourceType,
+                fileName = Path.GetFileName(file.FileName)
+            });
+        }
+        return Results.Ok(new { documents });
+    }
+    catch (InvalidDataException exception)
+    {
+        return Results.BadRequest(new { message = exception.Message });
+    }
+    catch (DocumentToolsUnavailableException exception)
+    {
+        return Results.Problem(exception.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+app.MapPost("/api/notes/tidy", (HttpContext context, TidyNotesRequest request) =>
+{
+    if (GetBearerToken(context) is null) return Results.Unauthorized();
+    if (request.Content is null) return Results.BadRequest("Enter some notes to tidy.");
+    if (request.Content.Length > 100_000) return Results.BadRequest("Notes must be 100,000 characters or fewer.");
+    return Results.Ok(new { content = NotesTextTools.Tidy(request.Content) });
+});
+
+app.MapPost("/api/notes/make-readable", async (
+    HttpContext context,
+    MakeReadableNotesRequest request,
+    GeminiNotesAssistant assistant,
+    CancellationToken cancellationToken) =>
+{
+    if (GetBearerToken(context) is null) return Results.Unauthorized();
+    if (string.IsNullOrWhiteSpace(request.Content)) return Results.BadRequest("Enter some notes to rewrite.");
+    if (request.Content.Length > 100_000) return Results.BadRequest("Notes must be 100,000 characters or fewer.");
+
+    try
+    {
+        var content = await assistant.MakeReadableAsync(request.Content, cancellationToken);
+        return Results.Ok(new { content });
+    }
+    catch (GeminiAssistantException exception)
+    {
+        return Results.Problem(exception.Message, statusCode: (int)exception.StatusCode);
+    }
+});
+
+app.MapPost("/api/workspaces/{id:guid}/summaries", async (
+    HttpContext context,
+    Guid id,
+    SummarizeNotesRequest request,
+    WorkspaceStore store,
+    GeminiNotesAssistant assistant,
+    CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    if (request.NoteIds is null) return Results.BadRequest("Select between one and eight notes to summarize.");
+    var noteIds = request.NoteIds.Distinct().ToArray();
+    if (noteIds.Length is < 1 or > 8)
+        return Results.BadRequest("Select between one and eight notes to summarize.");
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+
+    using var selectedResponse = await store.GetNotesAsync(id, noteIds, token, cancellationToken);
+    if (!selectedResponse.IsSuccessStatusCode) return await ForwardResponse(selectedResponse);
+    var selectedNotes = await selectedResponse.Content.ReadFromJsonAsync<WorkspaceNoteRecord[]>(cancellationToken);
+    if (selectedNotes is null || selectedNotes.Length != noteIds.Length)
+        return Results.NotFound("One or more selected notes could not be found in this workspace.");
+
+    AiNotesResult result;
+    try
+    {
+        result = await assistant.SummarizeAsync(selectedNotes
+            .Select(note => new NoteText(note.Title, note.Content)).ToArray(), cancellationToken);
+    }
+    catch (GeminiAssistantException exception)
+    {
+        return Results.Problem(exception.Message, statusCode: (int)exception.StatusCode);
+    }
+
+    var title = selectedNotes.Length == 1
+        ? $"Summary: {selectedNotes[0].Title}"
+        : $"Summary of {selectedNotes.Length} notes";
+    using var savedSummary = await store.CreateNoteAsync(
+        id, title, GeminiNotesAssistant.BuildSavedNoteContent(result), "summary", null, token, cancellationToken);
+    if (!savedSummary.IsSuccessStatusCode) return await ForwardResponse(savedSummary);
+    var savedNotes = await savedSummary.Content.ReadFromJsonAsync<WorkspaceNoteRecord[]>(cancellationToken);
+    if (savedNotes is not { Length: > 0 })
+        return Results.Problem("The summary was generated but could not be saved.", statusCode: 502);
+    return Results.Ok(new
+    {
+        note = new
+        {
+            id = savedNotes[0].Id,
+            workspace_id = savedNotes[0].WorkspaceId,
+            title = savedNotes[0].Title,
+            content = savedNotes[0].Content,
+            source_type = "summary",
+            source_file_name = (string?)null,
+            created_at = savedNotes[0].CreatedAt,
+            updated_at = savedNotes[0].UpdatedAt
+        },
+        summary = result.Summary,
+        additionalContext = result.AdditionalContext,
+        resources = result.Resources ?? []
+    });
+});
+
 app.MapDelete("/api/workspaces/{id:guid}", async (
     HttpContext context,
     Guid id,
@@ -136,7 +356,30 @@ static IResult SupabaseConfigurationProblem() => Results.Problem(
     "The ASP.NET Core API is missing Supabase settings. Set Supabase__Url and Supabase__PublishableKey in the API process environment, then restart it.",
     statusCode: 503);
 
+static string? ValidateNote(string? title, string? content)
+{
+    if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 120)
+        return "Give this note a title between 1 and 120 characters.";
+    if (string.IsNullOrWhiteSpace(content)) return "Add some note text before saving.";
+    if (content.Length > 100_000) return "Notes must be 100,000 characters or fewer.";
+    return null;
+}
+
 public sealed record CreateWorkspaceRequest(string Mode, string Name);
 public sealed record SaveProgressRequest(JsonElement Progress);
+public sealed record SaveNoteRequest(string? Title, string? Content, string? SourceType, string? SourceFileName);
+public sealed record UpdateNoteRequest(string? Title, string? Content);
+public sealed record TidyNotesRequest(string? Content);
+public sealed record MakeReadableNotesRequest(string? Content);
+public sealed record SummarizeNotesRequest(Guid[]? NoteIds);
+public sealed record WorkspaceNoteRecord(
+    Guid Id,
+    [property: JsonPropertyName("workspace_id")] Guid WorkspaceId,
+    string Title,
+    string Content,
+    [property: JsonPropertyName("source_type")] string SourceType,
+    [property: JsonPropertyName("source_file_name")] string? SourceFileName,
+    [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt,
+    [property: JsonPropertyName("updated_at")] DateTimeOffset UpdatedAt);
 
 public partial class Program { }
