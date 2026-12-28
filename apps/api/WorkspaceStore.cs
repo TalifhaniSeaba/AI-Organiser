@@ -12,6 +12,17 @@ public sealed class WorkspaceStore(HttpClient httpClient, IConfiguration configu
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_supabaseUrl)
         && !string.IsNullOrWhiteSpace(_publishableKey);
 
+    public async Task<string?> GetAuthenticatedUserEmailAsync(string token, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{_supabaseUrl}/auth/v1/user");
+        request.Headers.TryAddWithoutValidation("apikey", _publishableKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode) return null;
+        using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+        return document.RootElement.TryGetProperty("email", out var email) ? email.GetString() : null;
+    }
+
     public Task<HttpResponseMessage> ListAsync(string mode, string token, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Get,
             $"workspaces?select=id,user_id,mode,name,progress,created_at,updated_at&mode=eq.{Uri.EscapeDataString(mode)}&order=created_at.asc",
@@ -76,6 +87,29 @@ public sealed class WorkspaceStore(HttpClient httpClient, IConfiguration configu
 
     public Task<HttpResponseMessage> DeleteNoteAsync(Guid id, string token, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Delete, $"workspace_notes?id=eq.{id}", token, cancellationToken);
+
+    public Task<HttpResponseMessage> ListTasksAsync(Guid workspaceId, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Get,
+            $"workspace_tasks?select=id,workspace_id,title,details,action_items,issued_at,deadline_date,priority,progress,completed,created_at,updated_at&workspace_id=eq.{workspaceId}&order=deadline_date.asc,created_at.desc",
+            token, cancellationToken);
+
+    public Task<HttpResponseMessage> CreateTaskAsync(Guid workspaceId, string title, string details, string actionItems,
+        DateOnly deadlineDate, string priority, int progress, string recipientEmail, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post,
+            "workspace_tasks?select=id,workspace_id,title,details,action_items,issued_at,deadline_date,priority,progress,completed,created_at,updated_at",
+            token, cancellationToken,
+            new { workspace_id = workspaceId, title, details, action_items = actionItems, deadline_date = deadlineDate,
+                priority, progress, recipient_email = recipientEmail }, "return=representation");
+
+    public Task<HttpResponseMessage> UpdateTaskAsync(Guid id, string title, string details, string actionItems,
+        DateOnly deadlineDate, string priority, int progress, bool completed, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Patch,
+            $"workspace_tasks?id=eq.{id}&select=id,workspace_id,title,details,action_items,issued_at,deadline_date,priority,progress,completed,created_at,updated_at",
+            token, cancellationToken, new { title, details, action_items = actionItems, deadline_date = deadlineDate,
+                priority, progress, completed, reminder_sent_at = (DateTimeOffset?)null }, "return=representation");
+
+    public Task<HttpResponseMessage> DeleteTaskAsync(Guid id, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Delete, $"workspace_tasks?id=eq.{id}", token, cancellationToken);
 
     private async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
