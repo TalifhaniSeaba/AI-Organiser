@@ -28,6 +28,8 @@ builder.Services.AddCors(options =>
 });
 builder.Services.AddHttpClient<WorkspaceStore>();
 builder.Services.AddHttpClient<GeminiNotesAssistant>();
+builder.Services.AddHttpClient();
+builder.Services.AddHostedService<TaskReminderWorker>();
 builder.Services.AddSingleton<DocumentTextExtractor>();
 
 var app = builder.Build();
@@ -122,6 +124,54 @@ app.MapGet("/api/workspaces/{id:guid}/notes", async (
 
     using var response = await store.ListNotesAsync(id, token, cancellationToken);
     return await ForwardResponse(response);
+});
+
+app.MapGet("/api/workspaces/{id:guid}/tasks", async (
+    HttpContext context, Guid id, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.ListTasksAsync(id, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapPost("/api/workspaces/{id:guid}/tasks", async (
+    HttpContext context, Guid id, SaveTaskRequest request, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var validation = ValidateTask(request.Title, request.Details, request.ActionItems, request.DeadlineDate, request.Progress);
+    if (validation is not null) return Results.BadRequest(validation);
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    var email = await store.GetAuthenticatedUserEmailAsync(token, cancellationToken);
+    if (string.IsNullOrWhiteSpace(email)) return Results.Problem("Could not read the email on your account.", statusCode: 502);
+    using var response = await store.CreateTaskAsync(id, request.Title!.Trim(), request.Details ?? "",
+        request.ActionItems ?? "", request.DeadlineDate!.Value, request.Progress, email, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapPatch("/api/tasks/{id:guid}", async (
+    HttpContext context, Guid id, SaveTaskRequest request, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var validation = ValidateTask(request.Title, request.Details, request.ActionItems, request.DeadlineDate, request.Progress);
+    if (validation is not null) return Results.BadRequest(validation);
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.UpdateTaskAsync(id, request.Title!.Trim(), request.Details ?? "",
+        request.ActionItems ?? "", request.DeadlineDate!.Value, request.Progress, request.Completed, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapDelete("/api/tasks/{id:guid}", async (
+    HttpContext context, Guid id, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.DeleteTaskAsync(id, token, cancellationToken);
+    return response.IsSuccessStatusCode ? Results.NoContent() : await ForwardResponse(response);
 });
 
 app.MapPost("/api/workspaces/{id:guid}/notes", async (
@@ -422,8 +472,23 @@ static string? ValidateNote(string? title, string? content)
     return null;
 }
 
+static string? ValidateTask(string? title, string? details, string? actionItems, DateOnly? deadlineDate, int progress)
+{
+    if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 120)
+        return "Give this task a title between 1 and 120 characters.";
+    if ((details?.Length ?? 0) > 10_000 || (actionItems?.Length ?? 0) > 10_000)
+        return "Task details and instructions must be 10,000 characters or fewer.";
+    if (deadlineDate is null) return "Choose a deadline date.";
+    if (deadlineDate.Value < DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)))
+        return "The deadline cannot be in the past.";
+    if (progress is < 0 or > 100) return "Progress must be between 0 and 100.";
+    return null;
+}
+
 public sealed record CreateWorkspaceRequest(string Mode, string Name);
 public sealed record SaveProgressRequest(JsonElement Progress);
+public sealed record SaveTaskRequest(string? Title, string? Details, string? ActionItems,
+    DateOnly? DeadlineDate, int Progress, bool Completed = false);
 public sealed record SaveNoteRequest(string? Title, string? Content, string? SourceType, string? SourceFileName);
 public sealed record UpdateNoteRequest(string? Title, string? Content);
 public sealed record TidyNotesRequest(string? Content);

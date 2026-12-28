@@ -52,11 +52,17 @@ The API starts at <http://localhost:8080>, matching the web app’s API URL. It 
 3. In Supabase Authentication URL Configuration, set the local Site URL to `http://localhost:3000` and add `http://localhost:3000/auth/callback` to the redirect URL allowlist.
 4. Keep email confirmation enabled if you want users to verify their address before they enter the app.
 
-The login and signup forms use Supabase Auth for identity. Supabase is the hosted identity provider and PostgreSQL database; **ASP.NET Core remains the application backend/API**. The web client sends its Supabase access token to the C# API, which forwards user-scoped database requests to Supabase PostgREST; PostgREST validates the token and the database RLS policies restrict each request to the signed-in user. In each mode, users can create and name multiple workspaces, open saved workspaces, and delete them while at least one workspace remains in that mode. Workspace progress remains in its `progress` JSON; saved notes use a separate workspace-scoped table. The ASP.NET Core API owns these workspace and notes endpoints; Next.js does not implement backend server actions.
+The login and signup forms use Supabase Auth for identity. Supabase is the hosted identity provider and PostgreSQL database; **ASP.NET Core remains the application backend/API**. The web client sends its Supabase access token to the C# API, which forwards user-scoped database requests to Supabase PostgREST; PostgREST validates the token and the database RLS policies restrict each request to the signed-in user. In each mode, users can create and name multiple workspaces, open saved workspaces, and delete them while at least one workspace remains in that mode. Workspace progress remains in its `progress` JSON; saved notes and tasks use separate workspace-scoped tables. The ASP.NET Core API owns these workspace, notes, and task endpoints; Next.js does not implement backend server actions.
 
 ## Notes
 
 Each School or Work workspace has its own saved notes library. Notes can be typed, pasted, imported from PDFs or images, or created from voice recordings. The voice note transcriber can record from the browser microphone or accept WebM, MP3, WAV, M4A, MP4, OGG, FLAC, and AAC files up to 20 MB. Gemini transcribes the audio and saves the transcript in the current workspace as an editable note. Audio is sent to Gemini and is not retained by the app. Poppler extracts PDF text from every page; scanned PDF pages and images use Tesseract OCR. Document uploads accept up to 10 files at once, with a 15 MB limit per file and a 60 MB combined limit. Notes can be edited, tidied, selected with other notes for a summary, or deleted. Gemini creates an AI summary, adds topic context, and recommends related books and websites; it can also rewrite rough notes into readable sentences.
+
+## Tasks and deadline reminders
+
+Each workspace has a Tasks tab for creating, editing, completing, and deleting tasks. Tasks include an issued date, deadline, progress, details, and instructions. The app shows an in-app alert when a task is two days from its deadline. The API also emails the address on the user's Supabase account two days before the deadline. Apply [`supabase/migrations/20261228_add_workspace_tasks.sql`](supabase/migrations/20261228_add_workspace_tasks.sql) to an existing Supabase project (or use the updated schema for a new project).
+
+Email reminders require these API environment values: `SUPABASE_SERVICE_ROLE_KEY`, `EMAIL_SMTP_HOST`, and `EMAIL_FROM`. SMTP authentication can be set with `EMAIL_SMTP_USERNAME` and `EMAIL_SMTP_PASSWORD`; `EMAIL_SMTP_PORT` defaults to 587, `EMAIL_ENABLE_SSL` defaults to true, and `EMAIL_TIME_ZONE_ID` defaults to `Africa/Johannesburg`. The service role key must stay on the API server and must never use a `NEXT_PUBLIC_` variable. The API checks for due reminders every ten minutes.
 
 ## Gemini setup
 
@@ -108,4 +114,4 @@ Require the named CI checks in GitHub branch protection settings for `develop` a
 
 ## Product direction
 
-The repo now includes the Focus Flow account flow, named workspaces for both modes, per-workspace progress notes, and the ASP.NET Core workspace API. The School and Work organizer tools and shared features that combine both modes remain to be built.
+The repo now includes the Focus Flow account flow, named workspaces for both modes, per-workspace notes, tasks, deadline reminders, and the ASP.NET Core workspace API. Further School and Work organizer tools and shared features that combine both modes remain to be built.

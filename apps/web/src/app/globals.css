@@ -225,6 +225,43 @@ h1 em { color: #60765e; font-weight: 400; }
 .summary-selection span { color: #85867c; font-size: 10px; }
 .summary-button { margin-top: 13px; padding: 0 15px; }
 .summary-button:disabled { opacity: .5; cursor: not-allowed; }
+.task-manager { max-width: 900px; margin: 22px auto 0; padding: 22px 24px 25px; border: 1px solid #e7e8df; border-radius: 12px; background: #fffefa; }
+.task-form { display: grid; gap: 9px; margin-top: 21px; padding: 17px; border: 1px solid #e4e7de; border-radius: 9px; background: #fbfcf8; }
+.task-form h3, .task-list-heading h3 { margin: 0 0 3px; color: #414a3e; font: 500 19px/1.3 var(--serif); }
+.task-form label { margin-top: 3px; color: #3f443d; font-size: 11px; font-weight: 600; }
+.task-form input:not([type="range"]), .task-form textarea { width: 100%; padding: 10px 11px; border: 1px solid #dcded4; border-radius: 8px; outline: none; background: #fffefa; color: var(--ink); font: inherit; font-size: 12px; }
+.task-form textarea { resize: vertical; line-height: 1.55; }
+.task-form input:focus, .task-form textarea:focus { border-color: #758a70; box-shadow: 0 0 0 3px rgba(117, 138, 112, .13); }
+.task-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 17px; margin-top: 5px; }
+.task-form-row > div { display: grid; align-content: start; gap: 8px; }
+.task-form input[type="range"] { width: 100%; accent-color: #526f55; }
+.task-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 5px; }
+.task-form-actions .auth-submit { margin: 0; padding: 0 15px; }
+.task-reminders { margin-top: 17px; padding: 12px 14px; border: 1px solid #e9d8ac; border-radius: 8px; background: #fff9e9; color: #6c5831; font-size: 11px; }
+.task-reminders p { margin: 6px 0 0; }
+.task-reminders p span { font-weight: 700; }
+.task-list-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 25px 0 12px; }
+.task-list-heading > span { color: #85867c; font-size: 10px; }
+.task-list { display: grid; gap: 11px; }
+.task-card { padding: 15px 16px; border: 1px solid #e4e7de; border-radius: 9px; background: #fffefa; }
+.task-card.task-completed { background: #f8faf5; }
+.task-card-title { display: flex; align-items: center; gap: 9px; }
+.task-card-title label { display: grid; place-items: center; }
+.task-card-title input { width: 16px; height: 16px; accent-color: #526f55; }
+.task-card-title h4 { flex: 1; margin: 0; color: #353b33; font-size: 13px; }
+.task-completed .task-card-title h4 { color: #85867c; text-decoration: line-through; }
+.task-edit { padding: 5px 8px; border: 1px solid #dfe3d9; border-radius: 6px; background: #fffefa; color: #52604d; font: inherit; font-size: 10px; cursor: pointer; }
+.task-details, .task-instructions p { margin: 10px 0 0; color: #66695f; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+.task-instructions { margin-top: 11px; padding: 10px 12px; border-radius: 7px; background: #f6f7f1; }
+.task-instructions strong { color: #52604d; font-size: 10px; }
+.task-instructions p { margin-top: 4px; }
+.task-dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px; margin-top: 13px; color: #85867c; font-size: 9px; }
+.task-dates .task-overdue { color: #a44d3b; font-weight: 700; }
+.task-progress { display: grid; gap: 6px; margin-top: 12px; }
+.task-progress > div { display: flex; justify-content: space-between; color: #85867c; font-size: 9px; }
+.task-progress strong { color: #52604d; }
+.task-progress progress { width: 100%; height: 7px; overflow: hidden; border: 0; border-radius: 10px; accent-color: #526f55; }
+.task-manager > .editor-footnote { margin-top: 17px; }
 .ai-data-notice { margin: 15px 0 0; padding: 10px 12px; border: 1px solid #e8e6db; border-radius: 7px; background: #f8f7f2; color: #77786f; font-size: 9px; line-height: 1.55; }
 .summary-result { margin-top: 24px; padding: 17px; border: 1px solid #e5e7df; border-radius: 10px; background: #fffefa; }
 .summary-result-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
@@ -243,6 +280,8 @@ h1 em { color: #60765e; font-weight: 400; }
   .workspace-detail-page { margin-top: 8px; }
   .notes-layout { grid-template-columns: 1fr; }
   .saved-note-list { max-height: 250px; }
+  .task-manager { padding: 17px 14px; }
+  .task-form-row { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
   .workspace-title-row { align-items: flex-start; flex-direction: column; gap: 4px; }
