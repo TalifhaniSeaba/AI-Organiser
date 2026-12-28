@@ -23,7 +23,8 @@ public class ApiHealthTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.NotNull(payload);
         Assert.Equal("healthy", payload.Status);
         Assert.Equal("ai-organiser-api", payload.Service);
+        Assert.NotNull(payload.MissingDocumentTools);
     }
 
-    private sealed record HealthResponse(string Status, string Service);
+    private sealed record HealthResponse(string Status, string Service, bool SupabaseConfigured, bool GeminiConfigured, string[] MissingDocumentTools);
 }

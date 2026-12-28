@@ -33,6 +33,50 @@ public sealed class WorkspaceStore(HttpClient httpClient, IConfiguration configu
     public Task<HttpResponseMessage> DeleteAsync(Guid id, string token, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Delete, $"workspaces?id=eq.{id}", token, cancellationToken);
 
+    public Task<HttpResponseMessage> ListNotesAsync(Guid workspaceId, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Get,
+            $"workspace_notes?select=id,workspace_id,title,content,source_type,source_file_name,created_at,updated_at&workspace_id=eq.{workspaceId}&order=updated_at.desc",
+            token, cancellationToken);
+
+    public Task<HttpResponseMessage> GetNotesAsync(
+        Guid workspaceId,
+        IReadOnlyCollection<Guid> noteIds,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        var ids = string.Join(',', noteIds.Select(id => id.ToString()));
+        return SendAsync(HttpMethod.Get,
+            $"workspace_notes?select=id,workspace_id,title,content,source_type,source_file_name,created_at,updated_at&workspace_id=eq.{workspaceId}&id=in.({ids})&order=created_at.asc",
+            token, cancellationToken);
+    }
+
+    public Task<HttpResponseMessage> CreateNoteAsync(
+        Guid workspaceId,
+        string title,
+        string content,
+        string sourceType,
+        string? sourceFileName,
+        string token,
+        CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post,
+            "workspace_notes?select=id,workspace_id,title,content,source_type,source_file_name,created_at,updated_at",
+            token, cancellationToken,
+            new { workspace_id = workspaceId, title, content, source_type = sourceType, source_file_name = sourceFileName },
+            "return=representation");
+
+    public Task<HttpResponseMessage> UpdateNoteAsync(
+        Guid id,
+        string title,
+        string content,
+        string token,
+        CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Patch,
+            $"workspace_notes?id=eq.{id}&select=id,workspace_id,title,content,source_type,source_file_name,created_at,updated_at",
+            token, cancellationToken, new { title, content }, "return=representation");
+
+    public Task<HttpResponseMessage> DeleteNoteAsync(Guid id, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Delete, $"workspace_notes?id=eq.{id}", token, cancellationToken);
+
     private async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,

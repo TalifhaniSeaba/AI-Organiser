@@ -219,3 +219,78 @@ on public.workspaces
 for delete
 to authenticated
 using ((select auth.uid()) = user_id);
+
+create table if not exists public.workspace_notes (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  title text not null check (char_length(pg_catalog.btrim(title)) between 1 and 120),
+  content text not null check (char_length(content) between 1 and 100000),
+  source_type text not null default 'typed'
+    check (source_type in ('typed', 'pdf', 'image', 'voice', 'summary')),
+  source_file_name text check (source_file_name is null or char_length(source_file_name) <= 255),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists workspace_notes_owner_workspace_updated_idx
+  on public.workspace_notes (user_id, workspace_id, updated_at desc);
+
+drop trigger if exists set_workspace_notes_updated_at on public.workspace_notes;
+create trigger set_workspace_notes_updated_at
+before update on public.workspace_notes
+for each row execute function public.set_updated_at();
+
+alter table public.workspace_notes enable row level security;
+revoke all on table public.workspace_notes from anon, authenticated;
+grant select, insert, update, delete on table public.workspace_notes to authenticated;
+
+drop policy if exists workspace_notes_select_own on public.workspace_notes;
+create policy workspace_notes_select_own
+on public.workspace_notes
+for select
+to authenticated
+using (
+  (select auth.uid()) = user_id
+  and exists (
+    select 1 from public.workspaces
+    where workspaces.id = workspace_notes.workspace_id
+      and workspaces.user_id = (select auth.uid())
+  )
+);
+
+drop policy if exists workspace_notes_insert_own on public.workspace_notes;
+create policy workspace_notes_insert_own
+on public.workspace_notes
+for insert
+to authenticated
+with check (
+  (select auth.uid()) = user_id
+  and exists (
+    select 1 from public.workspaces
+    where workspaces.id = workspace_notes.workspace_id
+      and workspaces.user_id = (select auth.uid())
+  )
+);
+
+drop policy if exists workspace_notes_update_own on public.workspace_notes;
+create policy workspace_notes_update_own
+on public.workspace_notes
+for update
+to authenticated
+using ((select auth.uid()) = user_id)
+with check (
+  (select auth.uid()) = user_id
+  and exists (
+    select 1 from public.workspaces
+    where workspaces.id = workspace_notes.workspace_id
+      and workspaces.user_id = (select auth.uid())
+  )
+);
+
+drop policy if exists workspace_notes_delete_own on public.workspace_notes;
+create policy workspace_notes_delete_own
+on public.workspace_notes
+for delete
+to authenticated
+using ((select auth.uid()) = user_id);
