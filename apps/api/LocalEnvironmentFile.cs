@@ -7,6 +7,14 @@ public static class LocalEnvironmentFile
         {
             ["NEXT_PUBLIC_SUPABASE_URL"] = "Supabase__Url",
             ["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"] = "Supabase__PublishableKey",
+            ["SUPABASE_SERVICE_ROLE_KEY"] = "Supabase__ServiceRoleKey",
+            ["EMAIL_SMTP_HOST"] = "Email__SmtpHost",
+            ["EMAIL_SMTP_PORT"] = "Email__SmtpPort",
+            ["EMAIL_SMTP_USERNAME"] = "Email__SmtpUsername",
+            ["EMAIL_SMTP_PASSWORD"] = "Email__SmtpPassword",
+            ["EMAIL_FROM"] = "Email__From",
+            ["EMAIL_ENABLE_SSL"] = "Email__EnableSsl",
+            ["EMAIL_TIME_ZONE_ID"] = "Email__TimeZoneId",
             ["GEMINI_API_KEY"] = "Gemini__ApiKey",
             ["GEMINI_MODELS"] = "Gemini__Models"
         };

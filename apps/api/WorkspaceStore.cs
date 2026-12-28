@@ -106,7 +106,7 @@ public sealed class WorkspaceStore(HttpClient httpClient, IConfiguration configu
         SendAsync(HttpMethod.Patch,
             $"workspace_tasks?id=eq.{id}&select=id,workspace_id,title,details,action_items,issued_at,deadline_date,progress,completed,created_at,updated_at",
             token, cancellationToken, new { title, details, action_items = actionItems, deadline_date = deadlineDate,
-                progress, completed }, "return=representation");
+                progress, completed, reminder_sent_at = (DateTimeOffset?)null }, "return=representation");
 
     public Task<HttpResponseMessage> DeleteTaskAsync(Guid id, string token, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Delete, $"workspace_tasks?id=eq.{id}", token, cancellationToken);

@@ -87,7 +87,11 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
     setSaving(true); setError(""); setMessage("");
     try {
       const path = editingId ? `/api/tasks/${editingId}` : `/api/workspaces/${workspaceId}/tasks`;
-      const response = await apiRequest(path, { method: editingId ? "PATCH" : "POST", body: JSON.stringify(draft) });
+      const response = await apiRequest(path, {
+        method: editingId ? "PATCH" : "POST",
+        body: JSON.stringify({ title: draft.title, details: draft.details, actionItems: draft.action_items,
+          deadlineDate: draft.deadline_date, progress: draft.progress, completed: draft.completed }),
+      });
       const [saved] = await response.json() as Task[];
       setTasks((current) => editingId ? current.map((task) => task.id === saved.id ? saved : task) : [saved, ...current]);
       setMessage(editingId ? "Task updated." : "Task created.");
@@ -102,7 +106,7 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
       const response = await apiRequest(`/api/tasks/${task.id}`, {
         method: "PATCH",
         body: JSON.stringify({ title: task.title, details: task.details, actionItems: task.action_items, deadlineDate: task.deadline_date,
-          progress: task.completed ? task.progress : 100, completed: !task.completed }),
+          progress: task.completed ? 0 : 100, completed: !task.completed }),
       });
       const [saved] = await response.json() as Task[];
       setTasks((current) => current.map((item) => item.id === saved.id ? saved : item));
