@@ -1,5 +1,6 @@
 using AIOrganiser.Api;
 using Microsoft.AspNetCore.Http.Features;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -9,7 +10,6 @@ const long MaximumUploadBatchBytes = 65 * 1024 * 1024;
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = MaximumUploadBatchBytes);
 builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = MaximumUploadBatchBytes);
 
-// Keep local `dotnet run` on the same port that the web client and Compose use.
 if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
 {
     builder.WebHost.UseUrls("http://0.0.0.0:8080");
@@ -173,6 +173,50 @@ app.MapDelete("/api/tasks/{id:guid}", async (
     var token = GetBearerToken(context);
     if (token is null) return Results.Unauthorized();
     using var response = await store.DeleteTaskAsync(id, token, cancellationToken);
+    return response.IsSuccessStatusCode ? Results.NoContent() : await ForwardResponse(response);
+});
+
+app.MapGet("/api/workspaces/{id:guid}/schedule", async (
+    HttpContext context, Guid id, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.ListScheduleItemsAsync(id, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapPost("/api/workspaces/{id:guid}/schedule", async (
+    HttpContext context, Guid id, SaveScheduleItemRequest request, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    if (!TryValidateScheduleItem(request, out var startTime, out var endTime, out var validation)) return Results.BadRequest(validation);
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.CreateScheduleItemAsync(id, request.Title!.Trim(), request.Details ?? "",
+        request.Weekday, startTime, endTime, request.Location ?? "", token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapPatch("/api/schedule/{id:guid}", async (
+    HttpContext context, Guid id, SaveScheduleItemRequest request, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    if (!TryValidateScheduleItem(request, out var startTime, out var endTime, out var validation)) return Results.BadRequest(validation);
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.UpdateScheduleItemAsync(id, request.Title!.Trim(), request.Details ?? "",
+        request.Weekday, startTime, endTime, request.Location ?? "", token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapDelete("/api/schedule/{id:guid}", async (
+    HttpContext context, Guid id, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.DeleteScheduleItemAsync(id, token, cancellationToken);
     return response.IsSuccessStatusCode ? Results.NoContent() : await ForwardResponse(response);
 });
 
@@ -489,10 +533,31 @@ static string? ValidateTask(string? title, string? details, string? actionItems,
     return null;
 }
 
+static bool TryValidateScheduleItem(SaveScheduleItemRequest request, out TimeOnly startTime, out TimeOnly endTime, out string? error)
+{
+    startTime = default;
+    endTime = default;
+    error = null;
+    if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 120)
+        error = "Give this timetable item a name between 1 and 120 characters.";
+    else if ((request.Details?.Length ?? 0) > 4000 || (request.Location?.Length ?? 0) > 160)
+        error = "Timetable details must be 4,000 characters or fewer and location 160 characters or fewer.";
+    else if (request.Weekday is < 0 or > 6)
+        error = "Choose a day of the week.";
+    else if (!TimeOnly.TryParseExact(request.StartTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out startTime)
+        || !TimeOnly.TryParseExact(request.EndTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out endTime))
+        error = "Choose valid start and end times.";
+    else if (endTime <= startTime)
+        error = "The end time must be after the start time.";
+    return error is null;
+}
+
 public sealed record CreateWorkspaceRequest(string Mode, string Name);
 public sealed record SaveProgressRequest(JsonElement Progress);
 public sealed record SaveTaskRequest(string? Title, string? Details, string? ActionItems,
     DateOnly? DeadlineDate, int Progress, bool Completed = false, string? Priority = "medium");
+public sealed record SaveScheduleItemRequest(string? Title, string? Details, int Weekday,
+    string? StartTime, string? EndTime, string? Location);
 public sealed record SaveNoteRequest(string? Title, string? Content, string? SourceType, string? SourceFileName);
 public sealed record UpdateNoteRequest(string? Title, string? Content);
 public sealed record TidyNotesRequest(string? Content);

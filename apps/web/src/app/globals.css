@@ -255,6 +255,50 @@ h1 em { color: #60765e; font-weight: 400; }
 .priority-medium { background: #edf1e9; color: #52604d; }
 .priority-high { background: #fff2db; color: #936d25; }
 .priority-urgent { background: #fff0ec; color: #a44d3b; }
+.calendar-manager { width: min(100%, 1100px); margin: 22px auto 0; padding: 22px 24px 25px; border: 1px solid #e7e8df; border-radius: 12px; background: #fffefa; }
+.calendar-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.calendar-heading h2 { margin: 0; color: #353b33; font: 500 25px/1.25 var(--serif); }
+.calendar-heading p { margin: 6px 0 0; color: #77786f; font-size: 11px; line-height: 1.5; }
+.calendar-month-controls { display: flex; align-items: center; gap: 8px; }
+.calendar-month-controls .secondary-action { min-width: 38px; padding: 0 9px; }
+.calendar-month-controls strong { min-width: 130px; color: #40463d; font-size: 12px; text-align: center; }
+.calendar-legend { display: flex; flex-wrap: wrap; gap: 7px; margin: 18px 0 11px; }
+.calendar-legend span { padding: 4px 7px; border-radius: 5px; font-size: 8px; font-weight: 700; text-transform: uppercase; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid #e4e7de; border-left: 1px solid #e4e7de; }
+.calendar-weekday { padding: 9px 5px; border-right: 1px solid #e4e7de; border-bottom: 1px solid #e4e7de; background: #f7f8f3; color: #77786f; font-size: 9px; font-weight: 700; text-align: center; text-transform: uppercase; }
+.calendar-day { position: relative; min-width: 0; min-height: 126px; padding: 7px 6px; border-right: 1px solid #e4e7de; border-bottom: 1px solid #e4e7de; background: #fffefa; }
+.calendar-day:hover { z-index: 2; background: #fcfcf7; }
+.calendar-day-empty { background: #fafaf6; }
+.calendar-day-today { background: #f7f9f2; }
+.calendar-day-number { display: inline-grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; color: #65685f; font-size: 10px; }
+.calendar-day-today .calendar-day-number { background: #49664e; color: white; font-weight: 700; }
+.calendar-day-events { display: grid; gap: 4px; margin-top: 4px; }
+.calendar-task-event { position: relative; display: block; width: 100%; overflow: visible; padding: 5px 6px; border: 0; border-left: 3px solid currentColor; border-radius: 4px; color: inherit; font: inherit; font-size: 9px; text-align: left; cursor: pointer; }
+.calendar-task-event.priority-urgent { border-left-color: #a44d3b; background: #fff0ec; color: #803b2d; }
+.calendar-task-event.priority-high { border-left-color: #c28d2e; background: #fff5e2; color: #72551f; }
+.calendar-task-event.priority-medium { border-left-color: #648165; background: #edf3e9; color: #405a43; }
+.calendar-task-event.priority-low { border-left-color: #93968d; background: #f0f1ed; color: #62665c; }
+.calendar-task-event:hover, .calendar-task-event:focus-visible { filter: saturate(1.12); outline: 2px solid rgba(81, 105, 76, .35); outline-offset: 1px; }
+.calendar-task-completed { opacity: .62; text-decoration: line-through; }
+.calendar-event-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-task-tooltip { position: absolute; z-index: 5; bottom: calc(100% + 7px); left: 0; display: none; width: min(245px, 75vw); gap: 5px; padding: 10px 11px; border: 1px solid #dfe3d9; border-radius: 8px; background: #fffefa; box-shadow: 0 8px 24px rgba(44, 49, 39, .15); color: #55594f; font-size: 9px; line-height: 1.45; white-space: normal; }
+.calendar-task-tooltip strong { color: #353b33; font-size: 11px; }
+.calendar-task-event:hover .calendar-task-tooltip, .calendar-task-event:focus-visible .calendar-task-tooltip { display: grid; }
+.calendar-manager > .editor-footnote { margin: 12px 0 0; }
+.timetable-section { margin-top: 31px; padding-top: 24px; border-top: 1px solid #e6e8df; }
+.timetable-heading h2 { margin-top: 5px; }
+.timetable-form { max-width: 720px; margin-top: 15px; }
+.timetable-form input[type="time"] { min-height: 39px; }
+.timetable-list-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 25px 0 12px; }
+.timetable-list-heading h3 { margin: 0; color: #414a3e; font: 500 19px/1.3 var(--serif); }
+.timetable-list-heading > span { color: #85867c; font-size: 10px; }
+.timetable-list { display: grid; gap: 8px; }
+.timetable-item { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto; align-items: start; gap: 12px; padding: 12px; border: 1px solid #e4e7de; border-radius: 8px; background: #fbfcf8; }
+.timetable-time { display: grid; gap: 4px; color: #52604d; font-size: 10px; }
+.timetable-time span, .timetable-description > span { color: #85867c; font-size: 9px; }
+.timetable-description h4 { margin: 0; color: #353b33; font-size: 11px; }
+.timetable-description p { margin: 5px 0 0; color: #66695f; font-size: 10px; line-height: 1.5; white-space: pre-wrap; }
+.task-focused { outline: 3px solid #8caa72; outline-offset: 3px; }
 .task-edit { padding: 5px 8px; border: 1px solid #dfe3d9; border-radius: 6px; background: #fffefa; color: #52604d; font: inherit; font-size: 10px; cursor: pointer; }
 .task-details, .task-instructions p { margin: 10px 0 0; color: #66695f; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
 .task-instructions { margin-top: 11px; padding: 10px 12px; border-radius: 7px; background: #f6f7f1; }
@@ -287,6 +331,14 @@ h1 em { color: #60765e; font-weight: 400; }
   .saved-note-list { max-height: 250px; }
   .task-manager { padding: 17px 14px; }
   .task-form-row { grid-template-columns: 1fr; }
+  .calendar-manager { overflow: hidden; padding: 17px 12px; }
+  .calendar-heading { align-items: flex-start; flex-direction: column; }
+  .calendar-month-controls { width: 100%; justify-content: space-between; gap: 4px; }
+  .calendar-month-controls strong { min-width: 0; }
+  .calendar-grid { min-width: 680px; }
+  .calendar-manager { overflow-x: auto; }
+  .timetable-item { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .timetable-time { grid-column: 1 / -1; display: flex; justify-content: space-between; }
 }
 @media (max-width: 520px) {
   .workspace-title-row { align-items: flex-start; flex-direction: column; gap: 4px; }

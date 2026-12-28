@@ -52,7 +52,7 @@ function daysUntil(date: string) {
   return Math.round((target - start) / 86_400_000);
 }
 
-export function TasksPanel({ workspaceId }: { workspaceId: string }) {
+export function TasksPanel({ workspaceId, focusTaskId }: { workspaceId: string; focusTaskId?: string | null }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [draft, setDraft] = useState<Draft>(newDraft());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -69,6 +69,11 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [workspaceId]);
+
+  useEffect(() => {
+    if (!focusTaskId || tasks.length === 0) return;
+    document.getElementById(`task-${focusTaskId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focusTaskId, tasks]);
 
   function startEdit(task: Task) {
     setEditingId(task.id);
@@ -159,7 +164,7 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
       {loading ? <p className="workspace-empty">Loading tasks…</p> : tasks.length === 0 ? <p className="workspace-empty">No tasks yet. Create one above to get started.</p> : (
         <div className="task-list">{sortedTasks.map((task) => {
           const remaining = daysUntil(task.deadline_date);
-          return <article className={`task-card ${task.completed ? "task-completed" : ""}`} key={task.id}>
+          return <article className={`task-card ${task.completed ? "task-completed" : ""} ${focusTaskId === task.id ? "task-focused" : ""}`} id={`task-${task.id}`} key={task.id}>
             <div className="task-card-title"><label><input checked={task.completed} onChange={() => void toggleComplete(task)} type="checkbox" /><span className="visually-hidden">Mark {task.title} as complete</span></label><h4>{task.title}</h4><span className={`task-priority priority-${task.priority}`}>{task.priority}</span><button className="task-edit" onClick={() => startEdit(task)} type="button">Edit</button><button className="note-delete" aria-label={`Delete ${task.title}`} onClick={() => void deleteTask(task)} type="button">×</button></div>
             {task.details && <p className="task-details">{task.details}</p>}
             {task.action_items && <div className="task-instructions"><strong>What to do</strong><p>{task.action_items}</p></div>}
