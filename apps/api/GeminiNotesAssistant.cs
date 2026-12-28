@@ -16,6 +16,65 @@ public sealed class GeminiNotesAssistant(HttpClient httpClient, IConfiguration c
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
 
+    public async Task<string> TranscribeAudioAsync(
+        string audioBase64,
+        string mimeType,
+        CancellationToken cancellationToken)
+    {
+        if (!IsConfigured)
+            throw new GeminiAssistantException("Gemini is not configured. Add GEMINI_API_KEY to your .env file and restart the API.", HttpStatusCode.ServiceUnavailable);
+
+        HttpStatusCode lastStatus = HttpStatusCode.BadGateway;
+        foreach (var model in _models)
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent");
+            request.Headers.TryAddWithoutValidation("x-goog-api-key", _apiKey);
+            request.Content = JsonContent.Create(new
+            {
+                contents = new[]
+                {
+                    new
+                    {
+                        parts = new object[]
+                        {
+                            new { text = "Transcribe the spoken audio word for word. Preserve the speaker's wording, names, numbers, and language. Do not summarize or add commentary. Return only the transcript." },
+                            new { inlineData = new { mimeType, data = audioBase64 } }
+                        }
+                    }
+                },
+                generationConfig = new { responseMimeType = "text/plain" }
+            });
+            var response = await httpClient.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                using (response)
+                {
+                    var transcript = await ReadOutputTextAsync(response, cancellationToken);
+                    if (!string.IsNullOrWhiteSpace(transcript)) return transcript.Trim();
+                }
+                throw new GeminiAssistantException("Gemini returned an empty transcript. Try a clearer recording.", HttpStatusCode.BadGateway);
+            }
+
+            lastStatus = response.StatusCode;
+            response.Dispose();
+            if (lastStatus == HttpStatusCode.Unauthorized) break;
+        }
+
+        var message = lastStatus switch
+        {
+            HttpStatusCode.Unauthorized => "Gemini rejected the API key. Check GEMINI_API_KEY in your .env file.",
+            HttpStatusCode.TooManyRequests => "The Gemini free-tier quota is currently exhausted. Try again after the quota resets.",
+            HttpStatusCode.Forbidden or HttpStatusCode.NotFound => "The configured Gemini model cannot transcribe audio for this project. Check the model list and project access in AI Studio.",
+            _ => "Gemini could not transcribe this audio. Check the file and try again."
+        };
+        var statusCode = lastStatus == HttpStatusCode.TooManyRequests
+            ? HttpStatusCode.TooManyRequests
+            : lastStatus == HttpStatusCode.Unauthorized ? HttpStatusCode.Unauthorized : HttpStatusCode.BadGateway;
+        throw new GeminiAssistantException(message, statusCode);
+    }
+
     public async Task<AiNotesResult> SummarizeAsync(
         IReadOnlyList<NoteText> notes,
         CancellationToken cancellationToken)

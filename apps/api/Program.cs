@@ -134,8 +134,8 @@ app.MapPost("/api/workspaces/{id:guid}/notes", async (
     if (!store.IsConfigured) return SupabaseConfigurationProblem();
     var validationMessage = ValidateNote(request.Title, request.Content);
     if (validationMessage is not null) return Results.BadRequest(validationMessage);
-    if (request.SourceType is not ("typed" or "pdf" or "image"))
-        return Results.BadRequest("Note source must be typed, pdf, or image.");
+    if (request.SourceType is not ("typed" or "pdf" or "image" or "voice"))
+        return Results.BadRequest("Note source must be typed, pdf, image, or voice.");
     var token = GetBearerToken(context);
     if (token is null) return Results.Unauthorized();
 
@@ -226,6 +226,63 @@ app.MapPost("/api/documents/extract", async (
     catch (DocumentToolsUnavailableException exception)
     {
         return Results.Problem(exception.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+app.MapPost("/api/voice-notes/transcribe", async (
+    HttpRequest request,
+    HttpContext context,
+    WorkspaceStore store,
+    GeminiNotesAssistant assistant,
+    CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    if (GetBearerToken(context) is not { } token) return Results.Unauthorized();
+    if (!request.HasFormContentType) return Results.BadRequest("Choose an audio recording to transcribe.");
+
+    var form = await request.ReadFormAsync(cancellationToken);
+    if (!Guid.TryParse(form["workspaceId"], out var workspaceId))
+        return Results.BadRequest("Choose a workspace before transcribing audio.");
+    using (var workspaceResponse = await store.GetAsync(workspaceId, token, cancellationToken))
+    {
+        if (!workspaceResponse.IsSuccessStatusCode) return await ForwardResponse(workspaceResponse);
+        var workspaceRows = await workspaceResponse.Content.ReadFromJsonAsync<JsonElement[]>(cancellationToken);
+        if (workspaceRows is not { Length: > 0 }) return Results.NotFound("Workspace not found.");
+    }
+
+    var audio = form.Files.GetFile("audio");
+    if (audio is null || audio.Length == 0) return Results.BadRequest("Choose an audio recording to transcribe.");
+    const long maximumAudioBytes = 20 * 1024 * 1024;
+    if (audio.Length > maximumAudioBytes) return Results.BadRequest("Audio files must be 20 MB or smaller.");
+
+    var extension = Path.GetExtension(audio.FileName).ToLowerInvariant();
+    var mimeType = extension switch
+    {
+        ".webm" => "audio/webm",
+        ".mp3" => "audio/mpeg",
+        ".wav" => "audio/wav",
+        ".m4a" => "audio/mp4",
+        ".mp4" => "audio/mp4",
+        ".mpeg" => "audio/mpeg",
+        ".mpga" => "audio/mpeg",
+        ".ogg" => "audio/ogg",
+        ".flac" => "audio/flac",
+        ".aac" => "audio/aac",
+        _ => null
+    };
+    if (mimeType is null)
+        return Results.BadRequest("Use a WebM, MP3, WAV, M4A, MP4, OGG, FLAC, or AAC audio file.");
+
+    try
+    {
+        await using var stream = new MemoryStream();
+        await audio.CopyToAsync(stream, cancellationToken);
+        var transcript = await assistant.TranscribeAudioAsync(Convert.ToBase64String(stream.ToArray()), mimeType, cancellationToken);
+        return Results.Ok(new { transcript, fileName = Path.GetFileName(audio.FileName) });
+    }
+    catch (GeminiAssistantException exception)
+    {
+        return Results.Problem(exception.Message, statusCode: (int)exception.StatusCode);
     }
 });
 

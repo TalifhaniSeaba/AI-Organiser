@@ -227,7 +227,7 @@ create table if not exists public.workspace_notes (
   title text not null check (char_length(pg_catalog.btrim(title)) between 1 and 120),
   content text not null check (char_length(content) between 1 and 100000),
   source_type text not null default 'typed'
-    check (source_type in ('typed', 'pdf', 'image', 'summary')),
+    check (source_type in ('typed', 'pdf', 'image', 'voice', 'summary')),
   source_file_name text check (source_file_name is null or char_length(source_file_name) <= 255),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

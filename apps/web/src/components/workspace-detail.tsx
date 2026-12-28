@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { DeleteNoteDialog } from "@/components/delete-note-dialog";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -12,7 +12,7 @@ type Workspace = {
   progress: Record<string, unknown>;
 };
 
-type NoteSource = "typed" | "pdf" | "image" | "summary";
+type NoteSource = "typed" | "pdf" | "image" | "voice" | "summary";
 type Note = {
   id: string;
   workspace_id: string;
@@ -25,6 +25,7 @@ type Note = {
 };
 
 type ExtractedDocument = { text: string; sourceType: "pdf" | "image"; fileName: string };
+type VoiceTranscript = { transcript: string; fileName: string };
 type AiResource = { title: string; kind: string; reason: string; url: string };
 type AiSummary = { note: Note; summary: string; additionalContext: string; resources: AiResource[] };
 type FeatureTab = "notes" | "summary";
@@ -67,6 +68,7 @@ function fileTitle(fileName: string) {
 function sourceLabel(note: Note) {
   if (note.source_type === "pdf") return "PDF";
   if (note.source_type === "image") return "Image · OCR";
+  if (note.source_type === "voice") return "Voice transcript";
   if (note.source_type === "summary") return "Summary";
   return "Written note";
 }
@@ -78,7 +80,7 @@ export function WorkspaceDetail({ id }: { id: string }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftContent, setDraftContent] = useState("");
-  const [draftSource, setDraftSource] = useState<"typed" | "pdf" | "image">("typed");
+  const [draftSource, setDraftSource] = useState<"typed" | "pdf" | "image" | "voice">("typed");
   const [draftFileName, setDraftFileName] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FeatureTab>("notes");
   const [latestSummary, setLatestSummary] = useState<Note | null>(null);
@@ -92,6 +94,12 @@ export function WorkspaceDetail({ id }: { id: string }) {
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
   const [deletingNote, setDeletingNote] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [voiceFile, setVoiceFile] = useState<File | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -126,7 +134,7 @@ export function WorkspaceDetail({ id }: { id: string }) {
             setEditingId(loadedNotes[0].id);
             setDraftTitle(loadedNotes[0].title);
             setDraftContent(loadedNotes[0].content);
-            setDraftSource(loadedNotes[0].source_type === "image" || loadedNotes[0].source_type === "pdf"
+            setDraftSource(loadedNotes[0].source_type === "image" || loadedNotes[0].source_type === "pdf" || loadedNotes[0].source_type === "voice"
               ? loadedNotes[0].source_type
               : "typed");
             setDraftFileName(loadedNotes[0].source_file_name);
@@ -139,7 +147,10 @@ export function WorkspaceDetail({ id }: { id: string }) {
       }
     }
     void loadWorkspace();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    };
   }, [id]);
 
   function startNewNote() {
@@ -157,7 +168,7 @@ export function WorkspaceDetail({ id }: { id: string }) {
     setEditingId(note.id);
     setDraftTitle(note.title);
     setDraftContent(note.content);
-    setDraftSource(note.source_type === "pdf" || note.source_type === "image" ? note.source_type : "typed");
+    setDraftSource(note.source_type === "pdf" || note.source_type === "image" || note.source_type === "voice" ? note.source_type : "typed");
     setDraftFileName(note.source_file_name);
     setMessage("");
     setError("");
@@ -196,7 +207,7 @@ export function WorkspaceDetail({ id }: { id: string }) {
       setEditingId(savedNote.id);
       setDraftTitle(savedNote.title);
       setDraftContent(savedNote.content);
-      setDraftSource(savedNote.source_type === "pdf" || savedNote.source_type === "image" ? savedNote.source_type : "typed");
+      setDraftSource(savedNote.source_type === "pdf" || savedNote.source_type === "image" || savedNote.source_type === "voice" ? savedNote.source_type : "typed");
       setDraftFileName(savedNote.source_file_name);
       setMessage(editingId ? "Note saved." : "Note added to this workspace.");
     } catch (saveError) {
@@ -257,6 +268,78 @@ export function WorkspaceDetail({ id }: { id: string }) {
       setError(`${uploadError instanceof Error ? uploadError.message : "Could not extract these files."}${partialMessage}`);
     } finally {
       setExtracting(false);
+    }
+  }
+
+  async function startVoiceRecording() {
+    setError("");
+    setMessage("");
+    setVoiceFile(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("Voice recording is not supported by this browser. Upload an audio file instead.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]
+        .find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = preferredType ? new MediaRecorder(stream, { mimeType: preferredType }) : new MediaRecorder(stream);
+      recordingStreamRef.current = stream;
+      recordingChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) recordingChunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(recordingChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        const extension = blob.type.includes("mp4") ? "m4a" : "webm";
+        setVoiceFile(new File([blob], `voice-note-${new Date().toISOString().slice(0, 10)}.${extension}`, { type: blob.type }));
+        stream.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+        setRecording(false);
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch (recordError) {
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recordingStreamRef.current = null;
+      setError(recordError instanceof Error ? `Could not start recording: ${recordError.message}` : "Could not start recording. Check microphone permissions.");
+    }
+  }
+
+  function stopVoiceRecording() {
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+  }
+
+  async function transcribeVoiceNote(file: File) {
+    if (!workspace) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setError("Audio files must be 20 MB or smaller.");
+      return;
+    }
+    setTranscribing(true);
+    setError("");
+    setMessage("");
+    try {
+      const formData = new FormData();
+      formData.append("workspaceId", workspace.id);
+      formData.append("audio", file);
+      const response = await authorizedRequest("/api/voice-notes/transcribe", { method: "POST", body: formData });
+      const result = await response.json() as VoiceTranscript;
+      const title = fileTitle(result.fileName || file.name);
+      const saveResponse = await authorizedRequest(`/api/workspaces/${workspace.id}/notes`, {
+        method: "POST",
+        body: JSON.stringify({ title, content: result.transcript, sourceType: "voice", sourceFileName: result.fileName || file.name }),
+      });
+      const [savedNote] = await saveResponse.json() as Note[];
+      setNotes((current) => [savedNote, ...current]);
+      setVoiceFile(null);
+      editNote(savedNote);
+      setMessage("Transcript saved to this workspace. Review and edit it below.");
+    } catch (transcribeError) {
+      setError(transcribeError instanceof Error ? transcribeError.message : "Could not transcribe this recording.");
+    } finally {
+      setTranscribing(false);
     }
   }
 
@@ -423,6 +506,23 @@ export function WorkspaceDetail({ id }: { id: string }) {
                 </label>
               </div>
               <p className="upload-limit">Up to 10 files · 15 MB each · 60 MB total. PDFs include text from all pages; image text is read with OCR. Rough layouts can be made readable with Gemini after import.</p>
+              <section className="voice-note-tool" aria-labelledby="voice-note-title">
+                <div><h3 id="voice-note-title">Voice note transcriber</h3><p>Record a lecture or meeting, or choose an audio file. The transcript is saved as a note in this workspace.</p></div>
+                <div className="voice-note-actions">
+                  {recording ? (
+                    <button className="secondary-action recording-action" onClick={stopVoiceRecording} type="button">Stop recording</button>
+                  ) : (
+                    <button className="secondary-action" disabled={transcribing || extracting} onClick={() => void startVoiceRecording()} type="button">Record voice note</button>
+                  )}
+                  <label className={`upload-button ${(transcribing || recording) ? "disabled" : ""}`}>
+                    Choose audio file
+                    <input accept="audio/*,.m4a,.mp3,.wav,.webm,.ogg,.flac,.aac" disabled={transcribing || recording} onChange={(event) => { const [file] = Array.from(event.target.files ?? []); event.target.value = ""; if (file) setVoiceFile(file); }} type="file" />
+                  </label>
+                </div>
+                {recording && <p className="recording-status" role="status">Recording… Select Stop recording when finished.</p>}
+                {voiceFile && !recording && <div className="voice-file-row"><span>{voiceFile.name}</span><button className="auth-submit" disabled={transcribing} onClick={() => void transcribeVoiceNote(voiceFile)} type="button">{transcribing ? "Transcribing…" : "Transcribe and save"}</button></div>}
+                <p className="editor-footnote">Audio is sent to Gemini for transcription. Keep recordings under 20 MB. Microphone recording needs browser permission.</p>
+              </section>
               <form className="note-editor" onSubmit={saveNote}>
                 <label htmlFor="note-title">Note title</label>
                 <input id="note-title" maxLength={120} onChange={(event) => setDraftTitle(event.target.value)} placeholder="e.g. Biology lecture notes" required value={draftTitle} />

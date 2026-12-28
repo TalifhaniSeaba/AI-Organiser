@@ -56,7 +56,7 @@ The login and signup forms use Supabase Auth for identity. Supabase is the hoste
 
 ## Notes
 
-Each School or Work workspace has its own saved notes library. Notes can be typed, pasted, imported from PDFs, or imported from images. Poppler extracts PDF text from every page; scanned PDF pages and images use Tesseract OCR. Uploads accept up to 10 files at once, with a 15 MB limit per file and a 60 MB combined limit. Each extracted file is saved as a note that can be edited, tidied, selected with other notes for a summary, or deleted. Gemini creates an AI summary, adds topic context, and recommends related books and websites; it can also rewrite rough notes into readable sentences. The original uploaded file is processed by the API and its extracted text is saved; the binary file itself is not retained.
+Each School or Work workspace has its own saved notes library. Notes can be typed, pasted, imported from PDFs or images, or created from voice recordings. The voice note transcriber can record from the browser microphone or accept WebM, MP3, WAV, M4A, MP4, OGG, FLAC, and AAC files up to 20 MB. Gemini transcribes the audio and saves the transcript in the current workspace as an editable note. Audio is sent to Gemini and is not retained by the app. Poppler extracts PDF text from every page; scanned PDF pages and images use Tesseract OCR. Document uploads accept up to 10 files at once, with a 15 MB limit per file and a 60 MB combined limit. Notes can be edited, tidied, selected with other notes for a summary, or deleted. Gemini creates an AI summary, adds topic context, and recommends related books and websites; it can also rewrite rough notes into readable sentences.
 
 ## Gemini setup
 
@@ -67,6 +67,38 @@ Each School or Work workspace has its own saved notes library. Notes can be type
 The app tries `gemini-4-hydrogen` first, then `gemini-3.5-flash-lite` if the first model is unavailable or rate-limited. Both are listed with free text input and output, subject to project-specific rate limits. You can change the comma-separated free-model fallback list with `GEMINI_MODELS`. Free-tier prompts may be used to improve Google products. Google Search grounding is unavailable on the free tier, so resource suggestions come from Gemini's knowledge and are not verified as live search results. See [Gemini 4 Hydrogen pricing and limits](https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen), [Gemini 3.5 Flash-Lite pricing](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), and [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) before using it with sensitive notes.
 
 The Docker API image includes Tesseract and Poppler. For local API runs in Ubuntu or WSL, install them once with `sudo apt update && sudo apt install -y poppler-utils tesseract-ocr tesseract-ocr-eng`. No environment variables are needed when these tools are on `PATH`. Check with `pdfinfo -v`, `pdftotext -v`, `pdftoppm -v`, `tesseract --version`, and `tesseract --list-langs` (English should be listed). Restart the API after installing. The `/health` response reports `missingDocumentTools` if any executable is unavailable.
+
+## Run the CI checks locally
+
+From `apps/web`, run the frontend checks:
+
+```sh
+npm ci
+npm audit --audit-level=high
+npm run lint
+npm run test:unit
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+From the repository root, run the backend checks:
+
+```sh
+dotnet restore apps/api-tests/AIOrganiser.Api.Tests.csproj -warnaserror:NU1903,NU1904
+dotnet format apps/api-tests/AIOrganiser.Api.Tests.csproj --verify-no-changes --no-restore
+dotnet test apps/api-tests/AIOrganiser.Api.Tests.csproj --configuration Release --no-restore
+```
+
+The Docker smoke check needs Docker Desktop with this WSL distro integrated:
+
+```sh
+docker compose config --quiet
+docker compose up --build --detach --wait --wait-timeout 120
+curl --fail --silent --show-error http://localhost:8080/health
+curl --fail --silent --show-error http://localhost:3000/ | grep -q 'Log in. Choose your space.'
+docker compose down --remove-orphans
+```
 
 ## CI and branch workflow
 
