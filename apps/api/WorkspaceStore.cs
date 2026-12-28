@@ -111,6 +111,29 @@ public sealed class WorkspaceStore(HttpClient httpClient, IConfiguration configu
     public Task<HttpResponseMessage> DeleteTaskAsync(Guid id, string token, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Delete, $"workspace_tasks?id=eq.{id}", token, cancellationToken);
 
+    public Task<HttpResponseMessage> ListScheduleItemsAsync(Guid workspaceId, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Get,
+            $"workspace_schedule_items?select=id,workspace_id,title,details,weekday,start_time,end_time,location,created_at,updated_at&workspace_id=eq.{workspaceId}&order=weekday.asc,start_time.asc",
+            token, cancellationToken);
+
+    public Task<HttpResponseMessage> CreateScheduleItemAsync(Guid workspaceId, string title, string details,
+        int weekday, TimeOnly startTime, TimeOnly endTime, string location, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post,
+            "workspace_schedule_items?select=id,workspace_id,title,details,weekday,start_time,end_time,location,created_at,updated_at",
+            token, cancellationToken,
+            new { workspace_id = workspaceId, title, details, weekday, start_time = startTime, end_time = endTime, location },
+            "return=representation");
+
+    public Task<HttpResponseMessage> UpdateScheduleItemAsync(Guid id, string title, string details,
+        int weekday, TimeOnly startTime, TimeOnly endTime, string location, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Patch,
+            $"workspace_schedule_items?id=eq.{id}&select=id,workspace_id,title,details,weekday,start_time,end_time,location,created_at,updated_at",
+            token, cancellationToken,
+            new { title, details, weekday, start_time = startTime, end_time = endTime, location }, "return=representation");
+
+    public Task<HttpResponseMessage> DeleteScheduleItemAsync(Guid id, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Delete, $"workspace_schedule_items?id=eq.{id}", token, cancellationToken);
+
     private async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,
