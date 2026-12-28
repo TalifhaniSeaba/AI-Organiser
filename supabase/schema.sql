@@ -304,6 +304,7 @@ create table if not exists public.workspace_tasks (
   action_items text not null default '' check (char_length(action_items) <= 10000),
   issued_at date not null default current_date,
   deadline_date date not null,
+  priority text not null default 'medium',
   progress integer not null default 0 check (progress between 0 and 100),
   completed boolean not null default false,
   recipient_email text not null,
@@ -311,6 +312,11 @@ create table if not exists public.workspace_tasks (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.workspace_tasks add column if not exists priority text not null default 'medium';
+alter table public.workspace_tasks drop constraint if exists workspace_tasks_priority_check;
+alter table public.workspace_tasks add constraint workspace_tasks_priority_check
+  check (priority in ('low', 'medium', 'high', 'urgent'));
 
 create index if not exists workspace_tasks_owner_deadline_idx on public.workspace_tasks (user_id, deadline_date);
 drop trigger if exists set_workspace_tasks_updated_at on public.workspace_tasks;

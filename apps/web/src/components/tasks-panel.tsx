@@ -11,17 +11,18 @@ type Task = {
   action_items: string;
   issued_at: string;
   deadline_date: string;
+  priority: "low" | "medium" | "high" | "urgent";
   progress: number;
   completed: boolean;
 };
 
-type Draft = Pick<Task, "title" | "details" | "action_items" | "deadline_date" | "progress" | "completed">;
+type Draft = Pick<Task, "title" | "details" | "action_items" | "deadline_date" | "priority" | "progress" | "completed">;
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
 const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
-const newDraft = (): Draft => ({ title: "", details: "", action_items: "", deadline_date: "", progress: 0, completed: false });
+const newDraft = (): Draft => ({ title: "", details: "", action_items: "", deadline_date: "", priority: "medium", progress: 0, completed: false });
 
 async function apiRequest(path: string, init: RequestInit = {}) {
   const supabase = createSupabaseBrowserClient();
@@ -71,7 +72,7 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
 
   function startEdit(task: Task) {
     setEditingId(task.id);
-    setDraft({ title: task.title, details: task.details, action_items: task.action_items, deadline_date: task.deadline_date, progress: task.progress, completed: task.completed });
+    setDraft({ title: task.title, details: task.details, action_items: task.action_items, deadline_date: task.deadline_date, priority: task.priority, progress: task.progress, completed: task.completed });
     setError("");
     setMessage("");
   }
@@ -90,7 +91,7 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
       const response = await apiRequest(path, {
         method: editingId ? "PATCH" : "POST",
         body: JSON.stringify({ title: draft.title, details: draft.details, actionItems: draft.action_items,
-          deadlineDate: draft.deadline_date, progress: draft.progress, completed: draft.completed }),
+          deadlineDate: draft.deadline_date, priority: draft.priority, progress: draft.progress, completed: draft.completed }),
       });
       const [saved] = await response.json() as Task[];
       setTasks((current) => editingId ? current.map((task) => task.id === saved.id ? saved : task) : [saved, ...current]);
@@ -106,7 +107,7 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
       const response = await apiRequest(`/api/tasks/${task.id}`, {
         method: "PATCH",
         body: JSON.stringify({ title: task.title, details: task.details, actionItems: task.action_items, deadlineDate: task.deadline_date,
-          progress: task.completed ? 0 : 100, completed: !task.completed }),
+          priority: task.priority, progress: task.completed ? 0 : 100, completed: !task.completed }),
       });
       const [saved] = await response.json() as Task[];
       setTasks((current) => current.map((item) => item.id === saved.id ? saved : item));
@@ -123,6 +124,9 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
   }
 
   const reminders = tasks.filter((task) => !task.completed && daysUntil(task.deadline_date) === 2);
+  const priorityOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
+  const sortedTasks = [...tasks].sort((left, right) => priorityOrder[left.priority] - priorityOrder[right.priority]
+    || left.deadline_date.localeCompare(right.deadline_date));
 
   return (
     <div className="task-manager" role="tabpanel" aria-label="Tasks">
@@ -141,6 +145,10 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
         <textarea id="task-details" maxLength={10000} onChange={(event) => setDraft({ ...draft, details: event.target.value })} value={draft.details} rows={3} placeholder="What is this task for?" />
         <label htmlFor="task-actions">What to do</label>
         <textarea id="task-actions" maxLength={10000} onChange={(event) => setDraft({ ...draft, action_items: event.target.value })} value={draft.action_items} rows={3} placeholder="List the steps or instructions." />
+        <label htmlFor="task-priority">Priority</label>
+        <select id="task-priority" onChange={(event) => setDraft({ ...draft, priority: event.target.value as Draft["priority"] })} value={draft.priority}>
+          <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option>
+        </select>
         <div className="task-form-row">
           <div><label htmlFor="task-deadline">Deadline</label><input id="task-deadline" min={today()} onChange={(event) => setDraft({ ...draft, deadline_date: event.target.value })} required type="date" value={draft.deadline_date} /></div>
           <div><label htmlFor="task-progress">Progress · {draft.progress}%</label><input id="task-progress" max={100} min={0} onChange={(event) => setDraft({ ...draft, progress: Number(event.target.value) })} type="range" value={draft.progress} /></div>
@@ -149,10 +157,10 @@ export function TasksPanel({ workspaceId }: { workspaceId: string }) {
       </form>
       <div className="task-list-heading"><h3>Your tasks</h3><span>{tasks.filter((task) => task.completed).length} of {tasks.length} complete</span></div>
       {loading ? <p className="workspace-empty">Loading tasks…</p> : tasks.length === 0 ? <p className="workspace-empty">No tasks yet. Create one above to get started.</p> : (
-        <div className="task-list">{tasks.map((task) => {
+        <div className="task-list">{sortedTasks.map((task) => {
           const remaining = daysUntil(task.deadline_date);
           return <article className={`task-card ${task.completed ? "task-completed" : ""}`} key={task.id}>
-            <div className="task-card-title"><label><input checked={task.completed} onChange={() => void toggleComplete(task)} type="checkbox" /><span className="visually-hidden">Mark {task.title} as complete</span></label><h4>{task.title}</h4><button className="task-edit" onClick={() => startEdit(task)} type="button">Edit</button><button className="note-delete" aria-label={`Delete ${task.title}`} onClick={() => void deleteTask(task)} type="button">×</button></div>
+            <div className="task-card-title"><label><input checked={task.completed} onChange={() => void toggleComplete(task)} type="checkbox" /><span className="visually-hidden">Mark {task.title} as complete</span></label><h4>{task.title}</h4><span className={`task-priority priority-${task.priority}`}>{task.priority}</span><button className="task-edit" onClick={() => startEdit(task)} type="button">Edit</button><button className="note-delete" aria-label={`Delete ${task.title}`} onClick={() => void deleteTask(task)} type="button">×</button></div>
             {task.details && <p className="task-details">{task.details}</p>}
             {task.action_items && <div className="task-instructions"><strong>What to do</strong><p>{task.action_items}</p></div>}
             <div className="task-dates"><span>Issued {task.issued_at}</span><span className={remaining < 0 && !task.completed ? "task-overdue" : ""}>Due {task.deadline_date}{!task.completed && (remaining < 0 ? " · overdue" : remaining === 0 ? " · today" : remaining <= 2 ? ` · ${remaining} days left` : "")}</span></div>

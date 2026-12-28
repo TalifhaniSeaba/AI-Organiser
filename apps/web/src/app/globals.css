@@ -229,7 +229,7 @@ h1 em { color: #60765e; font-weight: 400; }
 .task-form { display: grid; gap: 9px; margin-top: 21px; padding: 17px; border: 1px solid #e4e7de; border-radius: 9px; background: #fbfcf8; }
 .task-form h3, .task-list-heading h3 { margin: 0 0 3px; color: #414a3e; font: 500 19px/1.3 var(--serif); }
 .task-form label { margin-top: 3px; color: #3f443d; font-size: 11px; font-weight: 600; }
-.task-form input:not([type="range"]), .task-form textarea { width: 100%; padding: 10px 11px; border: 1px solid #dcded4; border-radius: 8px; outline: none; background: #fffefa; color: var(--ink); font: inherit; font-size: 12px; }
+.task-form input:not([type="range"]), .task-form textarea, .task-form select { width: 100%; padding: 10px 11px; border: 1px solid #dcded4; border-radius: 8px; outline: none; background: #fffefa; color: var(--ink); font: inherit; font-size: 12px; }
 .task-form textarea { resize: vertical; line-height: 1.55; }
 .task-form input:focus, .task-form textarea:focus { border-color: #758a70; box-shadow: 0 0 0 3px rgba(117, 138, 112, .13); }
 .task-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 17px; margin-top: 5px; }
@@ -250,6 +250,11 @@ h1 em { color: #60765e; font-weight: 400; }
 .task-card-title input { width: 16px; height: 16px; accent-color: #526f55; }
 .task-card-title h4 { flex: 1; margin: 0; color: #353b33; font-size: 13px; }
 .task-completed .task-card-title h4 { color: #85867c; text-decoration: line-through; }
+.task-priority { padding: 4px 7px; border-radius: 5px; font-size: 8px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.priority-low { background: #f0f1ed; color: #76796f; }
+.priority-medium { background: #edf1e9; color: #52604d; }
+.priority-high { background: #fff2db; color: #936d25; }
+.priority-urgent { background: #fff0ec; color: #a44d3b; }
 .task-edit { padding: 5px 8px; border: 1px solid #dfe3d9; border-radius: 6px; background: #fffefa; color: #52604d; font: inherit; font-size: 10px; cursor: pointer; }
 .task-details, .task-instructions p { margin: 10px 0 0; color: #66695f; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
 .task-instructions { margin-top: 11px; padding: 10px 12px; border-radius: 7px; background: #f6f7f1; }
