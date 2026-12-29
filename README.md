@@ -36,7 +36,7 @@ docker-compose.yml        Local/development service orchestration
 
 The browser app is the user interface. Supabase Auth handles sign-in and the browser obtains a Supabase access token. The browser sends that token to the ASP.NET API for workspace data requests. The API forwards user-scoped requests to Supabase PostgREST; PostgreSQL row-level security (RLS) restricts records to their owner. The API calls Gemini for AI features and runs local extraction tools for PDFs and images.
 
-![Focus Flow system architecture diagram](docs/assets/architecture.svg)
+See the [architecture diagram](docs/architecture.md) for the Mermaid context, request-flow, and data-ownership views.
 
 Settings profile changes go through Supabase Auth directly. Theme choice is stored in browser local storage. See the [architecture diagram](docs/architecture.md) and [Software Architecture Specification](docs/SAS.md) for the detailed boundaries and flows.
 

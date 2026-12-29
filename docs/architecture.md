@@ -2,23 +2,43 @@
 
 This page gives a visual overview of the current runtime. For component responsibilities and decisions, see the [SAS](SAS.md). For requirements, see the [SRS](SRS.md).
 
-![Focus Flow system architecture diagram](assets/architecture.svg)
-
 ## Context and container view
 
 ```mermaid
 flowchart LR
-  User([Signed-in user]) --> Browser[Browser]
-  Browser --> Web[Next.js web app<br/>React + TypeScript]
-  Browser -->|Auth session / profile / password| Auth[Supabase Auth]
-  Web -->|Bearer token + JSON / uploads| API[ASP.NET Core API<br/>.NET 10]
-  API -->|Publishable key + forwarded user token| PostgREST[Supabase PostgREST]
-  PostgREST --> DB[(Supabase PostgreSQL<br/>RLS protected)]
-  API -->|Prompts, audio, optional grounded search| Gemini[Google Gemini API]
-  API -->|PDF text / OCR processes| Tools[Poppler + Tesseract]
-  Reminder[Reminder background worker] -->|Service-role query + sent marker| PostgREST
-  Reminder -->|SMTP email| SMTP[SMTP server]
-  Web -->|Calendar template URL| GCal[Google Calendar web]
+  subgraph Client[Browser]
+    User([Signed-in user])
+    Web[Next.js 16 web app<br/>React 19 · TypeScript]
+  end
+  subgraph Backend[ASP.NET Core API host · .NET 10]
+    API[Minimal API<br/>validation and application endpoints]
+    Store[WorkspaceStore<br/>user-scoped PostgREST client]
+    AI[GeminiNotesAssistant]
+    Extract[DocumentTextExtractor<br/>Poppler · Tesseract]
+    Reminder[TaskReminderWorker<br/>10-minute loop]
+  end
+  subgraph Supabase[Supabase project]
+    Auth[Supabase Auth]
+    PostgREST[Supabase PostgREST]
+    DB[(PostgreSQL<br/>RLS-protected user data)]
+  end
+  Gemini[Google Gemini API]
+  SMTP[Configured SMTP server]
+  Calendar[Google Calendar web]
+
+  User --> Web
+  Web <-->|Session, sign-in, profile and password operations| Auth
+  Web -->|Bearer access token · JSON / file uploads| API
+  API --> Store
+  Store -->|Publishable key + forwarded user token| PostgREST
+  PostgREST -->|Validate token · enforce RLS| DB
+  API --> AI
+  AI -->|Prompts, selected note text, or audio| Gemini
+  API --> Extract
+  Extract -->|Local PDF extraction / image OCR| Tools[Poppler and Tesseract executables]
+  Reminder -->|Service-role task query and reminder marker| PostgREST
+  Reminder -->|Reminder email| SMTP
+  Web -->|Calendar template link| Calendar
 ```
 
 ## Main data flow
