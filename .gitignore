@@ -1,0 +1,28 @@
+# Node / Next.js
+node_modules/
+.next/
+out/
+playwright-report/
+test-results/
+tsconfig.tsbuildinfo
+npm-debug.log*
+
+# .NET
+**/bin/
+**/obj/
+*.user
+*.suo
+
+# Local configuration and environment
+.tools/
+.env
+.env.*
+!.env.example
+appsettings.Development.local.json
+.env.local
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+node_modules

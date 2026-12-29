@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- The current .NET Git metadata task cannot parse this repository's SHA-256 object format. -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
+</Project>
