@@ -1,117 +1,179 @@
 # Focus Flow
 
-Focus Flow is a web application organized around School and Work modes, with named workspaces and separate saved progress in each.
+Focus Flow is a personal organiser for school and work. A signed-in user can keep separate workspaces for each mode and manage notes, tasks, calendar items, and meetings. School workspaces also include AI-generated study activities based on selected notes.
 
-## Repository layout
+## What the app does
+
+- **Accounts:** sign up, log in, update profile details, change password, select a theme, contact support, and log out. Supabase Auth manages identity and passwords.
+- **Workspaces:** create named School and Work workspaces. Each mode keeps at least one workspace, and deleting a workspace cascades to its saved data.
+- **Notes:** write and edit notes, import PDFs and images, and transcribe voice recordings. PDF/image extraction depends on Poppler and Tesseract being installed in the API environment.
+- **Study tools:** create a summary from selected notes; School Mode can create quizzes, exercises, flashcards, or mock exam questions. Activities can optionally use Gemini Google Search grounding when supported by the configured model and API quota. Generated activities are currently held in the page and can be printed; they are not saved as workspace records.
+- **Tasks and calendar:** track due dates, priority, progress, instructions, and completion. The calendar includes task dates and a recurring weekly timetable. Deadline reminders can be emailed when SMTP is configured.
+- **Meetings:** Work Mode can keep meeting details and minutes, create a Google Calendar event link, and ask Gemini for a summary and action items.
+
+## Repository map
 
 ```text
-apps/
-  api/       ASP.NET Core API (.NET 10)
-  web/       Next.js app (TypeScript, React)
-docker-compose.yml
-.github/workflows/ci.yml
+apps/web/                 Next.js application (App Router, React, TypeScript)
+  src/app/                Routes: landing, auth, workspace picker, workspace, settings
+  src/components/         Interactive workspace and settings UI
+  src/lib/supabase/       Supabase browser/server clients and session proxy
+  tests/e2e/              Playwright browser tests
+apps/api/                 ASP.NET Core API (.NET 10)
+  Program.cs              HTTP endpoints and request validation
+  WorkspaceStore.cs       User-scoped Supabase PostgREST access
+  GeminiNotesAssistant.cs Gemini text, audio, and study activity calls
+  DocumentTextExtractor.cs PDF/image text extraction
+  TaskReminderWorker.cs   Periodic email reminder worker
+apps/api-tests/           xUnit API tests
+supabase/schema.sql       Current database schema and row-level security
+supabase/migrations/      Incremental schema changes for deployed projects
+docs/                     Product, architecture, testing, and brand documentation
+docker-compose.yml        Local/development service orchestration
 ```
 
-## Run with Docker
+## Architecture and data
 
-Requirements: Docker with Compose.
+The browser app is the user interface. Supabase Auth handles sign-in and the browser obtains a Supabase access token. The browser sends that token to the ASP.NET API for workspace data requests. The API forwards user-scoped requests to Supabase PostgREST; PostgreSQL row-level security (RLS) restricts records to their owner. The API calls Gemini for AI features and runs local extraction tools for PDFs and images.
 
-```sh
-cp .env.example .env
-# Edit .env with your Supabase URL and publishable key
-docker compose up --build
+![Focus Flow system architecture diagram](docs/assets/architecture.svg)
+
+Settings profile changes go through Supabase Auth directly. Theme choice is stored in browser local storage. See the [architecture diagram](docs/architecture.md) and [Software Architecture Specification](docs/SAS.md) for the detailed boundaries and flows.
+
+## Requirements
+
+- Node.js 22.18 or later and npm
+- .NET 10 SDK
+- A Supabase project with Auth enabled
+- Optional: a Gemini API key for AI features
+- Optional for local PDF/image extraction: Poppler (`pdfinfo`, `pdftotext`, `pdftoppm`) and Tesseract OCR with the English language pack
+- Optional for email reminders: SMTP credentials and a sender address
+- Optional alternative: Docker and Docker Compose
+
+## Configure environment
+
+This repository does not include tracked environment templates. Create the files below locally and do not commit them.
+
+### Web app: `apps/web/.env.local`
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+NEXT_PUBLIC_SUPPORT_EMAIL=u23657350@tuks.co.za
 ```
 
-The web app is at <http://localhost:3000> and the API health endpoint is at <http://localhost:8080/health>.
+`NEXT_PUBLIC_API_BASE_URL` can be omitted for the local default. `NEXT_PUBLIC_SUPPORT_EMAIL` can be changed to the address shown by Settings → Contact us.
+
+### API: repository-root `.env`
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+GEMINI_API_KEY=
+GEMINI_MODELS=gemini-4-hydrogen,gemini-3.5-flash-lite
+SUPABASE_SERVICE_ROLE_KEY=
+EMAIL_SMTP_HOST=
+EMAIL_SMTP_PORT=587
+EMAIL_SMTP_USERNAME=
+EMAIL_SMTP_PASSWORD=
+EMAIL_FROM=
+EMAIL_ENABLE_SSL=true
+EMAIL_TIME_ZONE_ID=Africa/Johannesburg
+```
+
+Only the API reads the root `.env` file. Keep `SUPABASE_SERVICE_ROLE_KEY`, SMTP credentials, and `GEMINI_API_KEY` on the API side; never expose them through a `NEXT_PUBLIC_` variable. The web publishable key is intended to be public and is still constrained by Supabase RLS.
+
+## Database setup
+
+1. Create a Supabase project and enable the authentication methods you intend to use.
+2. Run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor for a new database. It creates the current tables, ownership policies, triggers, and default workspaces for existing users.
+3. For an existing deployment, apply the relevant files under [`supabase/migrations/`](supabase/migrations/) in chronological order. Do not run an old migration in place of the current schema unless its instructions apply to that database state.
+4. In Supabase Auth URL Configuration, set the local Site URL to `http://localhost:3000` and allow `http://localhost:3000/auth/callback` as a redirect URL.
+
+Current tables include profiles, mode progress, workspaces, notes, tasks, schedule items, and meetings. Row-level security is enabled for user-owned data. Workspace deletion cascades to its records, while a database trigger protects the last workspace in each mode.
 
 ## Run locally
 
-Requirements: Node.js 22.18+, npm, and the .NET 10 SDK.
+Start the API from the repository root:
+
+```sh
+dotnet run --project apps/api/AIOrganiser.Api.csproj
+```
+
+Then start the web app in another terminal:
 
 ```sh
 cd apps/web
-cp .env.example .env.local
-# Fill in the Supabase URL and publishable key in .env.local
 npm ci
 npm run dev
 ```
 
-In a second terminal:
+Open <http://localhost:3000>. The API health endpoint is <http://localhost:8080/health>. Its response reports whether Supabase and Gemini are configured and which document tools are missing. Restart the API after changing its environment values.
+
+On Ubuntu or WSL, local PDF/image support can be installed with:
 
 ```sh
-# Run this from the repository root. The API reads Supabase and Gemini settings from .env.
-dotnet run --project apps/api/AIOrganiser.Api.csproj
+sudo apt update
+sudo apt install -y poppler-utils tesseract-ocr tesseract-ocr-eng
 ```
 
-The API starts at <http://localhost:8080>, matching the web app’s API URL. It allows local browser requests from `http://localhost:3000`. Set `AllowedOrigins` to a comma-separated list of frontend origins when deploying.
+## Run with Docker Compose
 
-## Supabase setup
-
-1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in its SQL Editor. Re-running the script adds the workspace and saved notes tables and provisions default workspaces for existing users. New users get “My School” and “My Work” workspaces. Supabase Auth owns passwords and identities.
-2. For local Next.js development, copy `apps/web/.env.example` to `apps/web/.env.local` once, then fill in the project URL and publishable key. Next.js loads this file every time `npm run dev` starts. For Docker Compose and the local ASP.NET Core API, copy the root `.env.example` to `.env` once and fill in your settings; the API loads this file on startup. Do not put a secret/service-role key in the web app.
-3. In Supabase Authentication URL Configuration, set the local Site URL to `http://localhost:3000` and add `http://localhost:3000/auth/callback` to the redirect URL allowlist.
-4. Keep email confirmation enabled if you want users to verify their address before they enter the app.
-
-The login and signup forms use Supabase Auth for identity. Supabase is the hosted identity provider and PostgreSQL database; **ASP.NET Core remains the application backend/API**. The web client sends its Supabase access token to the C# API, which forwards user-scoped database requests to Supabase PostgREST; PostgREST validates the token and the database RLS policies restrict each request to the signed-in user. In each mode, users can create and name multiple workspaces, open saved workspaces, and delete them while at least one workspace remains in that mode. Workspace progress remains in its `progress` JSON; saved notes and tasks use separate workspace-scoped tables. The ASP.NET Core API owns these workspace, notes, and task endpoints; Next.js does not implement backend server actions.
-
-## Notes
-
-Each School or Work workspace has its own saved notes library. Notes can be typed, pasted, imported from PDFs or images, or created from voice recordings. The voice note transcriber can record from the browser microphone or accept WebM, MP3, WAV, M4A, MP4, OGG, FLAC, and AAC files up to 20 MB. Gemini transcribes the audio and saves the transcript in the current workspace as an editable note. Audio is sent to Gemini and is not retained by the app. Poppler extracts PDF text from every page; scanned PDF pages and images use Tesseract OCR. Document uploads accept up to 10 files at once, with a 15 MB limit per file and a 60 MB combined limit. Notes can be edited, tidied, selected with other notes for a summary, or deleted. Gemini creates an AI summary, adds topic context, and recommends related books and websites; it can also rewrite rough notes into readable sentences.
-
-## Tasks and deadline reminders
-
-Each workspace has a Tasks tab for creating, editing, completing, and deleting tasks. Tasks include an issued date, deadline, priority (low, medium, high, or urgent), progress, details, and instructions. Tasks are listed by priority and then deadline. The Calendar tab shows monthly task deadlines in priority colors; hovering or focusing a task previews its details, and selecting it opens that task in the Tasks tab. Calendar also has a saved weekly timetable maker for classes, shifts, and recurring activities. The app shows an in-app alert when a task is two days from its deadline. The API also emails the address on the user's Supabase account two days before the deadline. Apply [`supabase/migrations/20261228_add_workspace_tasks.sql`](supabase/migrations/20261228_add_workspace_tasks.sql) to create the Tasks table. If that migration was already applied, apply [`supabase/migrations/20261228_add_task_priority.sql`](supabase/migrations/20261228_add_task_priority.sql) to add priority to existing task records (they default to Medium). Apply [`supabase/migrations/20261228_add_workspace_schedule.sql`](supabase/migrations/20261228_add_workspace_schedule.sql) to create the saved timetable table.
-
-Email reminders require these API environment values: `SUPABASE_SERVICE_ROLE_KEY`, `EMAIL_SMTP_HOST`, and `EMAIL_FROM`. SMTP authentication can be set with `EMAIL_SMTP_USERNAME` and `EMAIL_SMTP_PASSWORD`; `EMAIL_SMTP_PORT` defaults to 587, `EMAIL_ENABLE_SSL` defaults to true, and `EMAIL_TIME_ZONE_ID` defaults to `Africa/Johannesburg`. The service role key must stay on the API server and must never use a `NEXT_PUBLIC_` variable. The API checks for due reminders every ten minutes.
-
-## Gemini setup
-
-1. Open [Google AI Studio API keys](https://aistudio.google.com/api-keys), sign in, and create an API key for the Gemini API.
-2. Copy `.env.example` to `.env` and paste the key into `GEMINI_API_KEY`. Keep this key on the API server; do not put it in a `NEXT_PUBLIC_` variable or commit `.env`.
-3. Restart the API after changing `.env`. The API reads the root file automatically at startup.
-
-The app tries `gemini-4-hydrogen` first, then `gemini-3.5-flash-lite` if the first model is unavailable or rate-limited. Both are listed with free text input and output, subject to project-specific rate limits. You can change the comma-separated free-model fallback list with `GEMINI_MODELS`. Free-tier prompts may be used to improve Google products. Google Search grounding is unavailable on the free tier, so resource suggestions come from Gemini's knowledge and are not verified as live search results. See [Gemini 4 Hydrogen pricing and limits](https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen), [Gemini 3.5 Flash-Lite pricing](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), and [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) before using it with sensitive notes.
-
-The Docker API image includes Tesseract and Poppler. For local API runs in Ubuntu or WSL, install them once with `sudo apt update && sudo apt install -y poppler-utils tesseract-ocr tesseract-ocr-eng`. No environment variables are needed when these tools are on `PATH`. Check with `pdfinfo -v`, `pdftotext -v`, `pdftoppm -v`, `tesseract --version`, and `tesseract --list-langs` (English should be listed). Restart the API after installing. The `/health` response reports `missingDocumentTools` if any executable is unavailable.
-
-## Run the CI checks locally
-
-From `apps/web`, run the frontend checks:
+After creating the root `.env` with the needed values:
 
 ```sh
-npm ci
-npm audit --audit-level=high
+docker compose up --build
+```
+
+The web app is available at <http://localhost:3000>, and the API at <http://localhost:8080>. The API container includes Poppler and Tesseract. Compose passes web build-time Supabase and API URL values through Docker build arguments; rebuild the web image after changing those values.
+
+## API overview
+
+All `/api` data endpoints require an `Authorization: Bearer <Supabase access token>` header. The API validates request shape and forwards user-scoped database calls to Supabase.
+
+| Area | Routes |
+| --- | --- |
+| Health | `GET /health` |
+| Workspaces | `GET/POST /api/workspaces`, `GET/DELETE /api/workspaces/{id}`, `PATCH /api/workspaces/{id}/progress` |
+| Notes | `GET/POST /api/workspaces/{id}/notes`, `PATCH/DELETE /api/notes/{id}` |
+| AI study tools | `POST /api/workspaces/{id}/summaries`, `POST /api/workspaces/{id}/activities`, `POST /api/notes/make-readable` |
+| Notes utilities | `POST /api/notes/tidy`, `POST /api/documents/extract`, `POST /api/voice-notes/transcribe` |
+| Tasks | `GET/POST /api/workspaces/{id}/tasks`, `PATCH/DELETE /api/tasks/{id}` |
+| Weekly schedule | `GET/POST /api/workspaces/{id}/schedule`, `PATCH/DELETE /api/schedule/{id}` |
+| Meetings | `GET/POST /api/workspaces/{id}/meetings`, `PATCH/DELETE /api/meetings/{id}`, `POST /api/meetings/{id}/analyze` |
+
+## Testing and quality checks
+
+The project CI runs frontend dependency audit, ESLint, Vitest, Next.js production build, Playwright, backend formatting verification and xUnit tests, Semgrep, Gitleaks, and a Docker Compose smoke check. See the [Testing Policy](docs/testing-policy.md) for the test expectations and known coverage gaps.
+
+Useful local commands:
+
+```sh
+# Frontend, from apps/web
 npm run lint
 npm run test:unit
 npm run build
 npx playwright install chromium
 npm run test:e2e
+
+# Backend, from repository root
+dotnet restore apps/api-tests/AIOrganiser.Api.Tests.csproj
+dotnet format apps/api-tests/AIOrganiser.Api.Tests.csproj --verify-no-changes
+dotnet test apps/api-tests/AIOrganiser.Api.Tests.csproj --configuration Release
 ```
 
-From the repository root, run the backend checks:
+## Documentation
 
-```sh
-dotnet restore apps/api-tests/AIOrganiser.Api.Tests.csproj -warnaserror:NU1903,NU1904
-dotnet format apps/api-tests/AIOrganiser.Api.Tests.csproj --verify-no-changes --no-restore
-dotnet test apps/api-tests/AIOrganiser.Api.Tests.csproj --configuration Release --no-restore
-```
+- [Software Architecture Specification (SAS)](docs/SAS.md) — system structure, decisions, and operational boundaries.
+- [Software Requirements Specification (SRS)](docs/SRS.md) — user-facing and quality requirements.
+- [Testing Policy](docs/testing-policy.md) — test levels, CI gates, and coverage expectations.
+- [Brand Style Guide](docs/brand-style-guide.md) — visual tokens, components, tone, and accessibility guidance.
+- [Architecture Diagram](docs/architecture.md) — Mermaid diagrams for service boundaries and request/data flows.
 
-The Docker smoke check needs Docker Desktop with this WSL distro integrated:
+## Product status and known limits
 
-```sh
-docker compose config --quiet
-docker compose up --build --detach --wait --wait-timeout 120
-curl --fail --silent --show-error http://localhost:8080/health
-curl --fail --silent --show-error http://localhost:3000/ | grep -q 'Log in. Choose your space.'
-docker compose down --remove-orphans
-```
-
-## CI and branch workflow
-
-Open feature and fix pull requests into `develop`. When a release is ready, open a pull request from `develop` into `main`. CI runs on pull requests into either branch and on pushes to both branches. It checks frontend lint, unit tests, end-to-end tests, and build; backend formatting and tests; Semgrep code scanning with results published to GitHub; Gitleaks secret scanning; and a Docker Compose build and smoke test.
-
-Require the named CI checks in GitHub branch protection settings for `develop` and `main`; repository files cannot enable those settings.
-
-## Product direction
-
-The repo now includes the Focus Flow account flow, named workspaces for both modes, per-workspace notes, tasks, deadline reminders, and the ASP.NET Core workspace API. Further School and Work organizer tools and shared features that combine both modes remain to be built.
+- Generated activities are not persisted after leaving or reloading the workspace page. Users can print or save them as a PDF from the browser.
+- Gemini availability, model access, search grounding, and request limits depend on the configured Google project and model. AI-generated content should be reviewed before relying on it.
+- Task reminder delivery needs valid service-role and SMTP configuration. The worker checks every ten minutes and sends reminders for tasks due in two days.
+- Browser account operations (profile/email/password) require a valid Supabase session. Email changes may require confirmation according to the Supabase Auth project settings.
