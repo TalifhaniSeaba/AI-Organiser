@@ -495,7 +495,6 @@ export function WorkspaceDetail({ id }: { id: string }) {
         <button aria-selected={activeTab === "tasks"} className={activeTab === "tasks" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("tasks")} role="tab" type="button">Tasks</button>
         <button aria-selected={activeTab === "calendar"} className={activeTab === "calendar" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("calendar")} role="tab" type="button">Calendar</button>
         {workspace.mode === "work" && <button aria-selected={activeTab === "meetings"} className={activeTab === "meetings" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("meetings")} role="tab" type="button">Meetings</button>}
-        <button className="feature-tab future-tab" disabled type="button">Study plan <span>Later</span></button>
       </div>
 
       {activeTab === "activities" ? <div className="activities-layout">

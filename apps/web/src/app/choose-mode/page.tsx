@@ -12,7 +12,7 @@ export default async function ChooseModePage() {
     <main className="auth-page mode-page">
       <header className="mode-header">
         <Link className="auth-brand" href="/" aria-label="Focus Flow home"><span className="brand-mark">FF</span>Focus Flow</Link>
-        {auth.user && <SignOutButton />}
+        {auth.user && <div className="mode-header-actions"><Link className="settings-nav-link" href="/settings">Settings</Link><SignOutButton /></div>}
       </header>
       <section className="mode-content" aria-labelledby="choose-mode-title">
         <div className="auth-eyebrow">Good to have you here</div>
