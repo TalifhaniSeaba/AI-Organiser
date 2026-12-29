@@ -54,7 +54,7 @@ function dateKey(date: Date) {
 
 function displayTime(value: string) { return value.slice(0, 5); }
 
-export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string; onOpenTask: (taskId: string) => void }) {
+export function CalendarPanel({ workspaceId, onOpenTask, onOpenMeeting }: { workspaceId: string; onOpenTask: (taskId: string) => void; onOpenMeeting: (meetingId: string) => void }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [items, setItems] = useState<ScheduleItem[]>([]);
@@ -96,6 +96,12 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
     }
     return groups;
   }, [meetings]);
+
+  const itemsByWeekday = useMemo(() => {
+    const groups = new Map<number, ScheduleItem[]>();
+    for (const item of items) groups.set(item.weekday, [...(groups.get(item.weekday) ?? []), item]);
+    return groups;
+  }, [items]);
 
   const cells = useMemo(() => {
     const year = month.getFullYear();
@@ -156,7 +162,7 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
       </div>
       {error && <p className="form-message form-error" role="alert">{error}</p>}
       {message && <p className="form-message form-success" role="status">{message}</p>}
-      <div className="calendar-legend" aria-label="Calendar event colors"><span className="priority-urgent">Urgent</span><span className="priority-high">High</span><span className="priority-medium">Medium</span><span className="priority-low">Low</span><span className="calendar-meeting-legend">Meetings</span></div>
+      <div className="calendar-legend" aria-label="Calendar event colors"><span className="priority-urgent">Urgent</span><span className="priority-high">High</span><span className="priority-medium">Medium</span><span className="priority-low">Low</span><span className="calendar-meeting-legend">Meetings</span><span className="calendar-schedule-legend">Timetable</span></div>
       {loading ? <p className="workspace-empty">Loading calendar…</p> : (
         <div className="calendar-grid" aria-label="Monthly calendar">
           {weekdayShort.map((day) => <div className="calendar-weekday" key={day}>{day}</div>)}
@@ -165,6 +171,7 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
             const key = dateKey(date);
             const dayTasks = tasksByDate.get(key) ?? [];
             const dayMeetings = meetingsByDate.get(key) ?? [];
+            const dayItems = itemsByWeekday.get(date.getDay()) ?? [];
             const isToday = key === dateKey(new Date());
             return <div className={`calendar-day ${isToday ? "calendar-day-today" : ""}`} key={key}>
               <span className="calendar-day-number">{date.getDate()}</span>
@@ -176,17 +183,19 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
               ))}{dayMeetings.map((meeting) => {
                 const starts = new Date(meeting.starts_at);
                 const ends = new Date(meeting.ends_at);
-                return <a className="calendar-meeting-event" href={meeting.google_meet_url || undefined} key={`meeting-${meeting.id}`} rel={meeting.google_meet_url ? "noreferrer" : undefined} target={meeting.google_meet_url ? "_blank" : undefined} title={`${meeting.title}\n${starts.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}–${ends.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${meeting.attendee_name ? ` · ${meeting.attendee_name}` : ""}`}><span className="calendar-event-title">{starts.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · {meeting.title}</span></a>;
-              })}</div>
+                const startLabel = starts.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+                const endLabel = ends.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+                return <button aria-label={`${meeting.title}, ${startLabel} to ${endLabel}. Open meeting.`} className="calendar-meeting-event" key={`meeting-${meeting.id}`} onClick={() => onOpenMeeting(meeting.id)} type="button"><span className="calendar-event-title">{startLabel} · {meeting.title}</span><span className="calendar-event-tooltip" role="tooltip"><strong>{meeting.title}</strong><span>{startLabel}–{endLabel}</span>{meeting.attendee_name && <span>With {meeting.attendee_name}</span>}{meeting.google_meet_url && <span>Google Meet link added</span>}</span></button>;
+              })}{dayItems.map((item) => <button aria-label={`${item.title}, ${weekdays[item.weekday]} ${displayTime(item.start_time)} to ${displayTime(item.end_time)}. Open timetable item.`} className="calendar-schedule-event" key={`schedule-${item.id}-${key}`} onClick={() => { editItem(item); document.getElementById("timetable-form")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} type="button"><span className="calendar-event-title">{displayTime(item.start_time)} · {item.title}</span><span className="calendar-event-tooltip" role="tooltip"><strong>{item.title}</strong><span>{weekdays[item.weekday]} · {displayTime(item.start_time)}–{displayTime(item.end_time)}</span>{item.location && <span>{item.location}</span>}{item.details && <span>{item.details}</span>}</span></button>)}</div>
             </div>;
           })}
         </div>
       )}
-      <p className="editor-footnote">Select a task on its deadline to open it in Tasks. Meetings appear on their start date; hover to see the time and attendee.</p>
+      <p className="editor-footnote">Hover or focus an event for details. Select tasks and meetings to open them, or select a timetable item to edit it below.</p>
 
       <section className="timetable-section" aria-labelledby="timetable-title">
         <div className="calendar-heading timetable-heading"><div><span className="card-kicker">REPEATING WEEKLY</span><h2 id="timetable-title">Timetable maker</h2><p>Save classes, shifts, study blocks, or recurring activities for this workspace.</p></div></div>
-        <form className="task-form timetable-form" onSubmit={(event) => void saveScheduleItem(event)}>
+        <form className="task-form timetable-form" id="timetable-form" onSubmit={(event) => void saveScheduleItem(event)}>
           <h3>{editingId ? "Edit timetable item" : "Add a timetable item"}</h3>
           <label htmlFor="schedule-title">Name</label>
           <input id="schedule-title" maxLength={120} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required value={draft.title} placeholder="e.g. Mathematics lecture" />

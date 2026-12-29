@@ -87,6 +87,7 @@ export function WorkspaceDetail({ id }: { id: string }) {
   const [draftFileName, setDraftFileName] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FeatureTab>("notes");
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const [focusedMeetingId, setFocusedMeetingId] = useState<string | null>(null);
   const [latestSummary, setLatestSummary] = useState<Note | null>(null);
   const [summaryDetails, setSummaryDetails] = useState<Omit<AiSummary, "note"> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -468,9 +469,9 @@ export function WorkspaceDetail({ id }: { id: string }) {
         <button className="feature-tab future-tab" disabled type="button">Study plan <span>Later</span></button>
       </div>
 
-      {activeTab === "meetings" ? <MeetingsPanel workspaceId={workspace.id} />
+      {activeTab === "meetings" ? <MeetingsPanel focusMeetingId={focusedMeetingId} workspaceId={workspace.id} />
         : activeTab === "tasks" ? <TasksPanel focusTaskId={focusedTaskId} workspaceId={workspace.id} />
-        : activeTab === "calendar" ? <CalendarPanel workspaceId={workspace.id} onOpenTask={(taskId) => { setFocusedTaskId(taskId); setActiveTab("tasks"); }} />
+        : activeTab === "calendar" ? <CalendarPanel workspaceId={workspace.id} onOpenTask={(taskId) => { setFocusedTaskId(taskId); setActiveTab("tasks"); }} onOpenMeeting={(meetingId) => { setFocusedMeetingId(meetingId); setActiveTab("meetings"); }} />
         : <div className="notes-layout">
         <aside className="notes-library" aria-label="Saved notes">
           <div className="notes-library-heading">
