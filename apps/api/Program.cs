@@ -27,7 +27,7 @@ builder.Services.AddCors(options =>
             .AllowAnyMethod());
 });
 builder.Services.AddHttpClient<WorkspaceStore>();
-builder.Services.AddHttpClient<GeminiNotesAssistant>();
+builder.Services.AddHttpClient<GeminiNotesAssistant>(client => client.Timeout = TimeSpan.FromMinutes(3));
 builder.Services.AddHttpClient();
 builder.Services.AddHostedService<TaskReminderWorker>();
 builder.Services.AddSingleton<DocumentTextExtractor>();
@@ -524,6 +524,42 @@ app.MapPost("/api/workspaces/{id:guid}/summaries", async (
     });
 });
 
+app.MapPost("/api/workspaces/{id:guid}/activities", async (
+    HttpContext context,
+    Guid id,
+    CreateStudyActivityRequest request,
+    WorkspaceStore store,
+    GeminiNotesAssistant assistant,
+    CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var noteIds = request.NoteIds?.Distinct().ToArray();
+    if (noteIds is null || noteIds.Length is < 1 or > 8)
+        return Results.BadRequest("Select between one and eight notes to create an activity.");
+    if (request.ItemCount is < 1 or > 20)
+        return Results.BadRequest("Choose between one and twenty questions or cards.");
+    if (request.Type is not ("quiz" or "exercise" or "flashcards" or "mock-exam"))
+        return Results.BadRequest("Choose a quiz, exercise, flashcards, or mock exam.");
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var selectedResponse = await store.GetNotesAsync(id, noteIds, token, cancellationToken);
+    if (!selectedResponse.IsSuccessStatusCode) return await ForwardResponse(selectedResponse);
+    var selectedNotes = await selectedResponse.Content.ReadFromJsonAsync<WorkspaceNoteRecord[]>(cancellationToken);
+    if (selectedNotes is null || selectedNotes.Length != noteIds.Length)
+        return Results.NotFound("One or more selected notes could not be found in this workspace.");
+    try
+    {
+        var result = await assistant.CreateActivityAsync(
+            selectedNotes.Select(note => new NoteText(note.Title, note.Content)).ToArray(),
+            request.Type, request.ItemCount, request.SearchWeb, cancellationToken);
+        return Results.Ok(result);
+    }
+    catch (GeminiAssistantException exception)
+    {
+        return Results.Problem(exception.Message, statusCode: (int)exception.StatusCode);
+    }
+});
+
 app.MapDelete("/api/workspaces/{id:guid}", async (
     HttpContext context,
     Guid id,
@@ -629,6 +665,7 @@ public sealed record UpdateNoteRequest(string? Title, string? Content);
 public sealed record TidyNotesRequest(string? Content);
 public sealed record MakeReadableNotesRequest(string? Content);
 public sealed record SummarizeNotesRequest(Guid[]? NoteIds);
+public sealed record CreateStudyActivityRequest(Guid[]? NoteIds, string? Type, int ItemCount, bool SearchWeb);
 public sealed record SaveMeetingRequest(string? Title, string? AttendeeName, string? AttendeeEmail, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt, string? GoogleMeetUrl, string? Agenda, string? Minutes);
 public sealed record AnalyzeMeetingRequest(string? Minutes);
 public sealed record MeetingFields(string Title, string AttendeeName, string AttendeeEmail, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string GoogleMeetUrl, string Agenda, string Minutes);
