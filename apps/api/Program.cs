@@ -126,6 +126,58 @@ app.MapGet("/api/workspaces/{id:guid}/notes", async (
     return await ForwardResponse(response);
 });
 
+app.MapGet("/api/workspaces/{id:guid}/meetings", async (HttpContext context, Guid id, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.ListMeetingsAsync(id, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapPost("/api/workspaces/{id:guid}/meetings", async (HttpContext context, Guid id, SaveMeetingRequest request, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    if (!TryValidateMeeting(request, out var meeting, out var error)) return Results.BadRequest(error);
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.CreateMeetingAsync(id, meeting, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapPatch("/api/meetings/{id:guid}", async (HttpContext context, Guid id, SaveMeetingRequest request, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    if (!TryValidateMeeting(request, out var meeting, out var error)) return Results.BadRequest(error);
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.UpdateMeetingAsync(id, meeting, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
+app.MapDelete("/api/meetings/{id:guid}", async (HttpContext context, Guid id, WorkspaceStore store, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    using var response = await store.DeleteMeetingAsync(id, token, cancellationToken);
+    return response.IsSuccessStatusCode ? Results.NoContent() : await ForwardResponse(response);
+});
+
+app.MapPost("/api/meetings/{id:guid}/analyze", async (HttpContext context, Guid id, AnalyzeMeetingRequest request, WorkspaceStore store, GeminiNotesAssistant assistant, CancellationToken cancellationToken) =>
+{
+    if (!store.IsConfigured) return SupabaseConfigurationProblem();
+    if (string.IsNullOrWhiteSpace(request.Minutes) || request.Minutes.Length > 30_000) return Results.BadRequest("Add meeting notes of 30,000 characters or fewer.");
+    var token = GetBearerToken(context);
+    if (token is null) return Results.Unauthorized();
+    MeetingNotesResult result;
+    try { result = await assistant.MakeSenseOfMeetingNotesAsync(request.Minutes, cancellationToken); }
+    catch (GeminiAssistantException exception) { return Results.Problem(exception.Message, statusCode: (int)exception.StatusCode); }
+    var actionItems = JsonSerializer.SerializeToElement(result.ActionItems ?? []);
+    using var response = await store.UpdateMeetingAnalysisAsync(id, result.Summary, actionItems, token, cancellationToken);
+    return await ForwardResponse(response);
+});
+
 app.MapGet("/api/workspaces/{id:guid}/tasks", async (
     HttpContext context, Guid id, WorkspaceStore store, CancellationToken cancellationToken) =>
 {
@@ -552,6 +604,20 @@ static bool TryValidateScheduleItem(SaveScheduleItemRequest request, out TimeOnl
     return error is null;
 }
 
+static bool TryValidateMeeting(SaveMeetingRequest request, out MeetingFields meeting, out string? error)
+{
+    meeting = default!;
+    error = null;
+    if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 160) error = "Give the meeting a title between 1 and 160 characters.";
+    else if (request.StartsAt is null || request.EndsAt is null) error = "Choose a start and end time.";
+    else if (request.EndsAt <= request.StartsAt) error = "The end time must be after the start time.";
+    else if ((request.Agenda?.Length ?? 0) > 20_000 || (request.Minutes?.Length ?? 0) > 30_000) error = "Agenda must be 20,000 characters or fewer and minutes 30,000 characters or fewer.";
+    else if ((request.AttendeeName?.Length ?? 0) > 120 || (request.AttendeeEmail?.Length ?? 0) > 254 || (request.GoogleMeetUrl?.Length ?? 0) > 500) error = "Meeting contact and link fields are too long.";
+    if (error is null)
+        meeting = new MeetingFields(request.Title!.Trim(), request.AttendeeName?.Trim() ?? "", request.AttendeeEmail?.Trim() ?? "", request.StartsAt!.Value, request.EndsAt!.Value, request.GoogleMeetUrl?.Trim() ?? "", request.Agenda?.Trim() ?? "", request.Minutes?.Trim() ?? "");
+    return error is null;
+}
+
 public sealed record CreateWorkspaceRequest(string Mode, string Name);
 public sealed record SaveProgressRequest(JsonElement Progress);
 public sealed record SaveTaskRequest(string? Title, string? Details, string? ActionItems,
@@ -563,6 +629,9 @@ public sealed record UpdateNoteRequest(string? Title, string? Content);
 public sealed record TidyNotesRequest(string? Content);
 public sealed record MakeReadableNotesRequest(string? Content);
 public sealed record SummarizeNotesRequest(Guid[]? NoteIds);
+public sealed record SaveMeetingRequest(string? Title, string? AttendeeName, string? AttendeeEmail, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt, string? GoogleMeetUrl, string? Agenda, string? Minutes);
+public sealed record AnalyzeMeetingRequest(string? Minutes);
+public sealed record MeetingFields(string Title, string AttendeeName, string AttendeeEmail, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string GoogleMeetUrl, string Agenda, string Minutes);
 public sealed record WorkspaceNoteRecord(
     Guid Id,
     [property: JsonPropertyName("workspace_id")] Guid WorkspaceId,

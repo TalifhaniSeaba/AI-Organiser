@@ -13,6 +13,7 @@ type Task = {
   progress: number;
   completed: boolean;
 };
+type Meeting = { id: string; title: string; attendee_name: string; starts_at: string; ends_at: string; google_meet_url: string; };
 type ScheduleItem = {
   id: string;
   title: string;
@@ -55,6 +56,7 @@ function displayTime(value: string) { return value.slice(0, 5); }
 
 export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string; onOpenTask: (taskId: string) => void }) {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [items, setItems] = useState<ScheduleItem[]>([]);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [draft, setDraft] = useState<ScheduleDraft>(blankDraft());
@@ -69,8 +71,9 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
     void Promise.all([
       apiRequest(`/api/workspaces/${workspaceId}/tasks`).then((response) => response.json() as Promise<Task[]>),
       apiRequest(`/api/workspaces/${workspaceId}/schedule`).then((response) => response.json() as Promise<ScheduleItem[]>),
-    ]).then(([loadedTasks, loadedItems]) => {
-      if (active) { setTasks(loadedTasks); setItems(loadedItems); }
+      apiRequest(`/api/workspaces/${workspaceId}/meetings`).then((response) => response.json() as Promise<Meeting[]>),
+    ]).then(([loadedTasks, loadedItems, loadedMeetings]) => {
+      if (active) { setTasks(loadedTasks); setItems(loadedItems); setMeetings(loadedMeetings); }
     }).catch((loadError: unknown) => {
       if (active) setError(loadError instanceof Error ? loadError.message : "Could not load this calendar.");
     }).finally(() => { if (active) setLoading(false); });
@@ -82,6 +85,17 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
     for (const task of tasks) groups.set(task.deadline_date, [...(groups.get(task.deadline_date) ?? []), task]);
     return groups;
   }, [tasks]);
+
+  const meetingsByDate = useMemo(() => {
+    const groups = new Map<string, Meeting[]>();
+    for (const meeting of meetings) {
+      const date = new Date(meeting.starts_at);
+      if (Number.isNaN(date.getTime())) continue;
+      const key = dateKey(date);
+      groups.set(key, [...(groups.get(key) ?? []), meeting]);
+    }
+    return groups;
+  }, [meetings]);
 
   const cells = useMemo(() => {
     const year = month.getFullYear();
@@ -137,12 +151,12 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
   return (
     <div className="calendar-manager" role="tabpanel" aria-label="Calendar">
       <div className="calendar-heading">
-        <div><h2>Calendar</h2><p>Task deadlines and your saved weekly timetable.</p></div>
+        <div><h2>Calendar</h2><p>Task deadlines, meetings, and your saved weekly timetable.</p></div>
         <div className="calendar-month-controls"><button aria-label="Previous month" className="secondary-action" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} type="button">‹</button><strong>{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</strong><button aria-label="Next month" className="secondary-action" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} type="button">›</button><button className="task-edit" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))} type="button">Today</button></div>
       </div>
       {error && <p className="form-message form-error" role="alert">{error}</p>}
       {message && <p className="form-message form-success" role="status">{message}</p>}
-      <div className="calendar-legend" aria-label="Task priority colors"><span className="priority-urgent">Urgent</span><span className="priority-high">High</span><span className="priority-medium">Medium</span><span className="priority-low">Low</span></div>
+      <div className="calendar-legend" aria-label="Calendar event colors"><span className="priority-urgent">Urgent</span><span className="priority-high">High</span><span className="priority-medium">Medium</span><span className="priority-low">Low</span><span className="calendar-meeting-legend">Meetings</span></div>
       {loading ? <p className="workspace-empty">Loading calendar…</p> : (
         <div className="calendar-grid" aria-label="Monthly calendar">
           {weekdayShort.map((day) => <div className="calendar-weekday" key={day}>{day}</div>)}
@@ -150,6 +164,7 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
             if (!date) return <div aria-hidden="true" className="calendar-day calendar-day-empty" key={`empty-${index}`} />;
             const key = dateKey(date);
             const dayTasks = tasksByDate.get(key) ?? [];
+            const dayMeetings = meetingsByDate.get(key) ?? [];
             const isToday = key === dateKey(new Date());
             return <div className={`calendar-day ${isToday ? "calendar-day-today" : ""}`} key={key}>
               <span className="calendar-day-number">{date.getDate()}</span>
@@ -158,12 +173,16 @@ export function CalendarPanel({ workspaceId, onOpenTask }: { workspaceId: string
                   <span className="calendar-event-title">{task.title}</span>
                   <span className="calendar-task-tooltip" role="tooltip"><strong>{task.title}</strong><span>Priority: {task.priority} · {task.completed ? "Complete" : `${task.progress}% done`}</span>{task.details && <span>{task.details}</span>}{task.action_items && <span>What to do: {task.action_items}</span>}{!task.details && !task.action_items && <span>No extra details</span>}<span>Due {task.deadline_date}</span></span>
                 </button>
-              ))}</div>
+              ))}{dayMeetings.map((meeting) => {
+                const starts = new Date(meeting.starts_at);
+                const ends = new Date(meeting.ends_at);
+                return <a className="calendar-meeting-event" href={meeting.google_meet_url || undefined} key={`meeting-${meeting.id}`} rel={meeting.google_meet_url ? "noreferrer" : undefined} target={meeting.google_meet_url ? "_blank" : undefined} title={`${meeting.title}\n${starts.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}–${ends.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${meeting.attendee_name ? ` · ${meeting.attendee_name}` : ""}`}><span className="calendar-event-title">{starts.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · {meeting.title}</span></a>;
+              })}</div>
             </div>;
           })}
         </div>
       )}
-      <p className="editor-footnote">Select a task on its deadline to open it in Tasks. Hover or focus a task to preview its details.</p>
+      <p className="editor-footnote">Select a task on its deadline to open it in Tasks. Meetings appear on their start date; hover to see the time and attendee.</p>
 
       <section className="timetable-section" aria-labelledby="timetable-title">
         <div className="calendar-heading timetable-heading"><div><span className="card-kicker">REPEATING WEEKLY</span><h2 id="timetable-title">Timetable maker</h2><p>Save classes, shifts, study blocks, or recurring activities for this workspace.</p></div></div>

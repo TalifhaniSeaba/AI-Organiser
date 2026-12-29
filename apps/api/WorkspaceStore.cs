@@ -134,6 +134,24 @@ public sealed class WorkspaceStore(HttpClient httpClient, IConfiguration configu
     public Task<HttpResponseMessage> DeleteScheduleItemAsync(Guid id, string token, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Delete, $"workspace_schedule_items?id=eq.{id}", token, cancellationToken);
 
+    public Task<HttpResponseMessage> ListMeetingsAsync(Guid workspaceId, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Get, $"workspace_meetings?select=id,workspace_id,title,attendee_name,attendee_email,starts_at,ends_at,google_meet_url,agenda,minutes,summary,action_items,created_at,updated_at&workspace_id=eq.{workspaceId}&order=starts_at.asc", token, cancellationToken);
+
+    public Task<HttpResponseMessage> CreateMeetingAsync(Guid workspaceId, MeetingFields meeting, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, "workspace_meetings?select=id,workspace_id,title,attendee_name,attendee_email,starts_at,ends_at,google_meet_url,agenda,minutes,summary,action_items,created_at,updated_at", token, cancellationToken,
+            new { workspace_id = workspaceId, title = meeting.Title, attendee_name = meeting.AttendeeName, attendee_email = meeting.AttendeeEmail, starts_at = meeting.StartsAt, ends_at = meeting.EndsAt, google_meet_url = meeting.GoogleMeetUrl, agenda = meeting.Agenda, minutes = meeting.Minutes }, "return=representation");
+
+    public Task<HttpResponseMessage> UpdateMeetingAsync(Guid id, MeetingFields meeting, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Patch, $"workspace_meetings?id=eq.{id}&select=id,workspace_id,title,attendee_name,attendee_email,starts_at,ends_at,google_meet_url,agenda,minutes,summary,action_items,created_at,updated_at", token, cancellationToken,
+            new { title = meeting.Title, attendee_name = meeting.AttendeeName, attendee_email = meeting.AttendeeEmail, starts_at = meeting.StartsAt, ends_at = meeting.EndsAt, google_meet_url = meeting.GoogleMeetUrl, agenda = meeting.Agenda, minutes = meeting.Minutes }, "return=representation");
+
+    public Task<HttpResponseMessage> UpdateMeetingAnalysisAsync(Guid id, string summary, JsonElement actionItems, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Patch, $"workspace_meetings?id=eq.{id}&select=id,workspace_id,title,attendee_name,attendee_email,starts_at,ends_at,google_meet_url,agenda,minutes,summary,action_items,created_at,updated_at", token, cancellationToken,
+            new { summary, action_items = actionItems }, "return=representation");
+
+    public Task<HttpResponseMessage> DeleteMeetingAsync(Guid id, string token, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Delete, $"workspace_meetings?id=eq.{id}", token, cancellationToken);
+
     private async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,
