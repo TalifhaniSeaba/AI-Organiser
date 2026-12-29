@@ -156,6 +156,10 @@ h1 em { color: #60765e; font-weight: 400; }
   .mode-choice-grid { grid-template-columns: 1fr; }
   .mode-choice { min-height: 190px; }
   .mode-panel { padding: 18px; }
+  .activities-layout { grid-template-columns: 1fr; }
+  .activity-panel { padding: 18px; }
+  .activity-web-toggle { width: 100%; margin: 3px 0 0; }
+  .activity-result-heading { align-items: flex-start; flex-direction: column; }
   .footer { gap: 9px; font-size: 9px; }
 }
 
@@ -225,6 +229,33 @@ h1 em { color: #60765e; font-weight: 400; }
 .summary-selection span { color: #85867c; font-size: 10px; }
 .summary-button { margin-top: 13px; padding: 0 15px; }
 .summary-button:disabled { opacity: .5; cursor: not-allowed; }
+.activities-layout { display: grid; grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); gap: 16px; margin-top: 18px; align-items: start; }
+.activity-panel { padding: 22px 24px 25px; }
+.activity-type-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 21px; }
+.activity-type-card { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 3px 10px; min-height: 76px; padding: 12px; border: 1px solid #e5e7df; border-radius: 9px; background: #fffefa; color: var(--ink); text-align: left; cursor: pointer; }
+.activity-type-card:hover, .activity-type-card.active { border-color: #b8c5b1; background: #f5f7f1; }
+.activity-type-icon { grid-row: span 2; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #edf1e9; color: #45634e; font-size: 15px; }
+.activity-type-card strong { font-size: 11px; }
+.activity-type-card small { color: #77786f; font-size: 9px; }
+.activity-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 17px; color: #44483f; font-size: 10px; }
+.activity-settings > select { min-height: 35px; padding: 0 10px; border: 1px solid #dcded4; border-radius: 7px; background: #fffefa; color: var(--ink); font: inherit; }
+.activity-web-toggle { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: #62665c; }
+.activity-web-toggle input { accent-color: #45634e; }
+.activity-result { margin-top: 25px; padding: 18px; border: 1px solid #e5e7df; border-radius: 10px; background: #fffefa; }
+.activity-result-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+.activity-result-heading h3 { margin: 5px 0 0; font: 500 21px/1.25 var(--serif); }
+.activity-intro { color: #65685f; font-size: 11px; line-height: 1.6; white-space: pre-wrap; }
+.activity-question-list { display: grid; gap: 13px; margin: 16px 0 0; padding-left: 24px; }
+.activity-question { padding: 3px 0 12px 5px; border-bottom: 1px solid #eff0ea; color: #383d35; font-size: 11px; line-height: 1.6; }
+.activity-options { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 17px; color: #65685f; }
+.activity-reveal { margin-top: 9px; padding: 6px 9px; border: 1px solid #dbe1d5; border-radius: 6px; background: #f5f7f1; color: #45634e; font: inherit; font-size: 9px; font-weight: 600; cursor: pointer; }
+.activity-answer { margin-top: 9px; padding: 10px 12px; border-radius: 7px; background: #f4f6f0; color: #485047; }
+.activity-answer p { margin: 5px 0 0; white-space: pre-wrap; }
+.activity-sources { margin-top: 20px; padding-top: 13px; border-top: 1px solid #e8e7df; }
+.activity-sources h4 { margin: 0 0 8px; color: #4e5d49; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+.activity-sources ul { display: grid; gap: 9px; margin: 0; padding-left: 17px; }
+.activity-sources a { color: #45634e; font-size: 10px; font-weight: 600; }
+.activity-sources p { margin: 3px 0 0; color: #77786f; font-size: 9px; }
 .task-manager { max-width: 900px; margin: 22px auto 0; padding: 22px 24px 25px; border: 1px solid #e7e8df; border-radius: 12px; background: #fffefa; }
 .task-form { display: grid; gap: 9px; margin-top: 21px; padding: 17px; border: 1px solid #e4e7de; border-radius: 9px; background: #fbfcf8; }
 .task-form h3, .task-list-heading h3 { margin: 0 0 3px; color: #414a3e; font: 500 19px/1.3 var(--serif); }

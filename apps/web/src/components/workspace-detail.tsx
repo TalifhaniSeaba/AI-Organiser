@@ -31,7 +31,10 @@ type ExtractedDocument = { text: string; sourceType: "pdf" | "image"; fileName: 
 type VoiceTranscript = { transcript: string; fileName: string };
 type AiResource = { title: string; kind: string; reason: string; url: string };
 type AiSummary = { note: Note; summary: string; additionalContext: string; resources: AiResource[] };
-type FeatureTab = "notes" | "summary" | "tasks" | "calendar" | "meetings";
+type ActivityType = "quiz" | "exercise" | "flashcards" | "mock-exam";
+type StudyActivityItem = { kind?: string; prompt: string; options?: string[]; answer: string; explanation: string };
+type StudyActivity = { title: string; intro: string; items: StudyActivityItem[]; resources: { title: string; url: string; reason: string }[] };
+type FeatureTab = "notes" | "summary" | "activities" | "tasks" | "calendar" | "meetings";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
 
@@ -90,6 +93,12 @@ export function WorkspaceDetail({ id }: { id: string }) {
   const [focusedMeetingId, setFocusedMeetingId] = useState<string | null>(null);
   const [latestSummary, setLatestSummary] = useState<Note | null>(null);
   const [summaryDetails, setSummaryDetails] = useState<Omit<AiSummary, "note"> | null>(null);
+  const [activityType, setActivityType] = useState<ActivityType>("quiz");
+  const [activityCount, setActivityCount] = useState(8);
+  const [searchWeb, setSearchWeb] = useState(false);
+  const [activity, setActivity] = useState<StudyActivity | null>(null);
+  const [creatingActivity, setCreatingActivity] = useState(false);
+  const [revealedAnswers, setRevealedAnswers] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [extracting, setExtracting] = useState(false);
@@ -435,6 +444,26 @@ export function WorkspaceDetail({ id }: { id: string }) {
     }
   }
 
+  async function createActivity() {
+    if (!selectedIds.length) return;
+    setCreatingActivity(true);
+    setMessage("");
+    setError("");
+    setRevealedAnswers([]);
+    try {
+      const response = await authorizedRequest(`/api/workspaces/${id}/activities`, {
+        method: "POST",
+        body: JSON.stringify({ noteIds: selectedIds, type: activityType, itemCount: activityCount, searchWeb }),
+      });
+      setActivity(await response.json() as StudyActivity);
+      setMessage("Your activity is ready.");
+    } catch (activityError) {
+      setError(activityError instanceof Error ? activityError.message : "Could not create this activity.");
+    } finally {
+      setCreatingActivity(false);
+    }
+  }
+
   if (loading) {
     return <section className="mode-content"><p className="auth-description">Loading workspace…</p></section>;
   }
@@ -462,14 +491,33 @@ export function WorkspaceDetail({ id }: { id: string }) {
       <div className="feature-tabs" role="tablist" aria-label="Workspace features">
         <button aria-selected={activeTab === "notes"} className={activeTab === "notes" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("notes")} role="tab" type="button">Notes</button>
         <button aria-selected={activeTab === "summary"} className={activeTab === "summary" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("summary")} role="tab" type="button">Summary</button>
+        {workspace.mode === "school" && <button aria-selected={activeTab === "activities"} className={activeTab === "activities" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("activities")} role="tab" type="button">Activities</button>}
         <button aria-selected={activeTab === "tasks"} className={activeTab === "tasks" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("tasks")} role="tab" type="button">Tasks</button>
         <button aria-selected={activeTab === "calendar"} className={activeTab === "calendar" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("calendar")} role="tab" type="button">Calendar</button>
         {workspace.mode === "work" && <button aria-selected={activeTab === "meetings"} className={activeTab === "meetings" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("meetings")} role="tab" type="button">Meetings</button>}
-        <button className="feature-tab future-tab" disabled type="button">Flashcards <span>Later</span></button>
         <button className="feature-tab future-tab" disabled type="button">Study plan <span>Later</span></button>
       </div>
 
-      {activeTab === "meetings" ? <MeetingsPanel focusMeetingId={focusedMeetingId} workspaceId={workspace.id} />
+      {activeTab === "activities" ? <div className="activities-layout">
+        <aside className="notes-library" aria-label="Select saved notes for an activity">
+          <div className="notes-library-heading"><div><span className="card-kicker">YOUR LIBRARY</span><h2>Saved notes</h2></div></div>
+          <p className="notes-library-hint">Select up to eight notes to use as the source for your activity.</p>
+          {notes.length === 0 ? <p className="workspace-empty">Add notes first, then create an activity.</p> : <div className="saved-note-list">{notes.map((note) => <article className={`saved-note ${selectedIds.includes(note.id) ? "selected-note" : ""}`} key={note.id}><label className="note-select" title={`Use ${note.title} in an activity`}><input checked={selectedIds.includes(note.id)} disabled={!selectedIds.includes(note.id) && selectedIds.length >= 8} onChange={() => toggleSelected(note.id)} type="checkbox" /><span className="visually-hidden">Use {note.title} in an activity</span></label><div className="saved-note-open"><strong>{note.title}</strong><span>{sourceLabel(note)}</span></div></article>)}</div>}
+          <p className="selection-count">{selectedIds.length} of 8 selected</p>
+        </aside>
+        <div className="feature-panel activity-panel" role="tabpanel" aria-label="Activities">
+          {error && <p className="form-message form-error" role="alert">{error}</p>}{message && <p className="form-message form-success" role="status">{message}</p>}
+          <div className="feature-panel-heading"><div><span className="card-kicker">SCHOOL MODE</span><h2>Build a study activity</h2><p>Turn your selected notes into practice you can use right away.</p></div></div>
+          <div className="activity-type-grid" role="group" aria-label="Activity type">
+            {([{ id: "quiz", name: "Quiz", icon: "◉", description: "Multiple choice with answers" }, { id: "exercise", name: "Exercises", icon: "✎", description: "Short and written practice" }, { id: "flashcards", name: "Flashcards", icon: "▤", description: "Recall prompts and answers" }, { id: "mock-exam", name: "Mock exam", icon: "▣", description: "A structured question paper" }] as const).map((item) => <button aria-pressed={activityType === item.id} className={`activity-type-card ${activityType === item.id ? "active" : ""}`} key={item.id} onClick={() => setActivityType(item.id)} type="button"><span className="activity-type-icon">{item.icon}</span><strong>{item.name}</strong><small>{item.description}</small></button>)}
+          </div>
+          <div className="activity-settings"><label htmlFor="activity-count">{activityType === "flashcards" ? "Number of cards" : activityType === "mock-exam" ? "Number of questions" : "Number of items"}</label><select id="activity-count" onChange={(event) => setActivityCount(Number(event.target.value))} value={activityCount}>{[5, 8, 10, 15, 20].map((count) => <option key={count} value={count}>{count}</option>)}</select><label className="activity-web-toggle"><input checked={searchWeb} onChange={(event) => setSearchWeb(event.target.checked)} type="checkbox" /> Search the web for relevant context and sources</label></div>
+          <button className="auth-submit summary-button" disabled={creatingActivity || selectedIds.length === 0} onClick={() => void createActivity()} type="button">{creatingActivity ? "Creating activity…" : `Create ${activityType === "mock-exam" ? "mock exam" : activityType === "flashcards" ? "flashcards" : activityType}`}</button>
+          <p className="ai-data-notice">Selected notes are sent to Gemini. Web search is optional and adds current public sources when available.</p>
+          {activity && <article className="activity-result"><div className="activity-result-heading"><div><span className="card-kicker">YOUR ACTIVITY</span><h3>{activity.title}</h3></div><button className="secondary-action" onClick={() => window.print()} type="button">Print / save PDF</button></div><p className="activity-intro">{activity.intro}</p><ol className="activity-question-list">{activity.items.map((item, index) => <li className="activity-question" key={`${index}-${item.prompt}`}><strong>{item.prompt}</strong>{item.options?.length ? <ul className="activity-options">{item.options.map((option, optionIndex) => <li key={`${optionIndex}-${option}`}>{option}</li>)}</ul> : null}<button className="activity-reveal" onClick={() => setRevealedAnswers((current) => current.includes(index) ? current.filter((number) => number !== index) : [...current, index])} type="button">{revealedAnswers.includes(index) ? "Hide answer" : activityType === "flashcards" ? "Flip card" : "Show answer"}</button>{revealedAnswers.includes(index) && <div className="activity-answer"><strong>Answer</strong><p>{item.answer}</p>{item.explanation && <p>{item.explanation}</p>}</div>}</li>)}</ol>{activity.resources.length > 0 && <section className="activity-sources"><h4>Sources and further reading</h4><ul>{activity.resources.map((resource, index) => <li key={`${index}-${resource.url}`}><a href={resource.url} rel="noreferrer" target="_blank">{resource.title}</a><p>{resource.reason}</p></li>)}</ul></section>}</article>}
+        </div>
+      </div>
+        : activeTab === "meetings" ? <MeetingsPanel focusMeetingId={focusedMeetingId} workspaceId={workspace.id} />
         : activeTab === "tasks" ? <TasksPanel focusTaskId={focusedTaskId} workspaceId={workspace.id} />
         : activeTab === "calendar" ? <CalendarPanel workspaceId={workspace.id} onOpenTask={(taskId) => { setFocusedTaskId(taskId); setActiveTab("tasks"); }} onOpenMeeting={(meetingId) => { setFocusedMeetingId(meetingId); setActiveTab("meetings"); }} />
         : <div className="notes-layout">
