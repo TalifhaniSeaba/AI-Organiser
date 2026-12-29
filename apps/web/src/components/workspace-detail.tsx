@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { DeleteNoteDialog } from "@/components/delete-note-dialog";
 import { TasksPanel } from "@/components/tasks-panel";
 import { CalendarPanel } from "@/components/calendar-panel";
+import { MeetingsPanel } from "@/components/meetings-panel";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Workspace = {
@@ -30,7 +31,7 @@ type ExtractedDocument = { text: string; sourceType: "pdf" | "image"; fileName: 
 type VoiceTranscript = { transcript: string; fileName: string };
 type AiResource = { title: string; kind: string; reason: string; url: string };
 type AiSummary = { note: Note; summary: string; additionalContext: string; resources: AiResource[] };
-type FeatureTab = "notes" | "summary" | "tasks" | "calendar";
+type FeatureTab = "notes" | "summary" | "tasks" | "calendar" | "meetings";
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
 
@@ -86,6 +87,7 @@ export function WorkspaceDetail({ id }: { id: string }) {
   const [draftFileName, setDraftFileName] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FeatureTab>("notes");
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const [focusedMeetingId, setFocusedMeetingId] = useState<string | null>(null);
   const [latestSummary, setLatestSummary] = useState<Note | null>(null);
   const [summaryDetails, setSummaryDetails] = useState<Omit<AiSummary, "note"> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -462,12 +464,14 @@ export function WorkspaceDetail({ id }: { id: string }) {
         <button aria-selected={activeTab === "summary"} className={activeTab === "summary" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("summary")} role="tab" type="button">Summary</button>
         <button aria-selected={activeTab === "tasks"} className={activeTab === "tasks" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("tasks")} role="tab" type="button">Tasks</button>
         <button aria-selected={activeTab === "calendar"} className={activeTab === "calendar" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("calendar")} role="tab" type="button">Calendar</button>
+        {workspace.mode === "work" && <button aria-selected={activeTab === "meetings"} className={activeTab === "meetings" ? "feature-tab active" : "feature-tab"} onClick={() => setActiveTab("meetings")} role="tab" type="button">Meetings</button>}
         <button className="feature-tab future-tab" disabled type="button">Flashcards <span>Later</span></button>
         <button className="feature-tab future-tab" disabled type="button">Study plan <span>Later</span></button>
       </div>
 
-      {activeTab === "tasks" ? <TasksPanel focusTaskId={focusedTaskId} workspaceId={workspace.id} />
-        : activeTab === "calendar" ? <CalendarPanel workspaceId={workspace.id} onOpenTask={(taskId) => { setFocusedTaskId(taskId); setActiveTab("tasks"); }} />
+      {activeTab === "meetings" ? <MeetingsPanel focusMeetingId={focusedMeetingId} workspaceId={workspace.id} />
+        : activeTab === "tasks" ? <TasksPanel focusTaskId={focusedTaskId} workspaceId={workspace.id} />
+        : activeTab === "calendar" ? <CalendarPanel workspaceId={workspace.id} onOpenTask={(taskId) => { setFocusedTaskId(taskId); setActiveTab("tasks"); }} onOpenMeeting={(meetingId) => { setFocusedMeetingId(meetingId); setActiveTab("meetings"); }} />
         : <div className="notes-layout">
         <aside className="notes-library" aria-label="Saved notes">
           <div className="notes-library-heading">
